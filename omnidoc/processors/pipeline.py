@@ -125,7 +125,10 @@ class ProcessingPipeline:
             return
         try:
             fmt = f".{(result.source_format or '').lower()}"
-            if fmt in _TABLE_FORMATS and rules.get("remove_duplicate_headers"):
+            # Web pages (any URL source) repeat lines legitimately too
+            # (nav items, list entries, table rows), so they are exempt as well.
+            is_url = "://" in (result.source or "")
+            if (fmt in _TABLE_FORMATS or is_url) and rules.get("remove_duplicate_headers"):
                 config = {
                     **config,
                     "cleaning_rules": {**rules, "remove_duplicate_headers": False},

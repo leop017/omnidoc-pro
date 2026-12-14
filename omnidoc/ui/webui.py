@@ -342,9 +342,9 @@ def build_app() -> gr.Blocks:
                     allow_fallback = gr.Checkbox(True, label="失败时降级到 MarkItDown")
                     offline_mode = gr.Checkbox(False, label="离线模式（跳过 LLM 增强）")
                     chunking_enabled = gr.Checkbox(False, label="启用 RAG 分块")
-                    chunk_strategy = gr.Radio(["fixed", "sentence", "markdown"], value="fixed", label="分块策略")
-                    chunk_size = gr.Number(512, label="chunk_size（fixed/sentence 块大小，字符）", precision=0)
-                    chunk_overlap = gr.Number(64, label="chunk_overlap（相邻块重叠，字符）", precision=0)
+                    chunk_strategy = gr.Radio(["fixed", "sentence", "markdown", "token"], value="fixed", label="分块策略")
+                    chunk_size = gr.Number(512, label="chunk_size（fixed/sentence 为字符，token 为 token 数）", precision=0)
+                    chunk_overlap = gr.Number(64, label="chunk_overlap（相邻块重叠，字符或 token）", precision=0)
                     chunk_max_size = gr.Number(0, label="chunk_max_size（markdown 策略上限，0=不切分）", precision=0)
                 with gr.Accordion("🔗 LLM 图像描述（可选）", open=False):
                     llm_enabled = gr.Checkbox(False, label="使用 LLM 描述图片")

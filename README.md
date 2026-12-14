@@ -2,7 +2,7 @@
 
 **一站式本地文档预处理工作台，为 RAG（检索增强生成）而设计。**
 
-将 Word / Excel / PDF / PPT / 图片 / 音频 / HTML / CSV / 网页 等 20+ 格式统一转换为 RAG 友好的 Markdown 或分块（chunks），支持可选 LLM 图像描述增强，完全本地运行、无数据外泄。
+将 Word / Excel / PDF / PPT / 图片 / 音频 / HTML / CSV / 网页 等 20+ 格式统一转换为 RAG 友好的 Markdown 或分块（chunks），支持可选 LLM 图像描述增强。默认完全本地运行；只有你主动转换网页 URL，或启用 LLM 增强并配置远程 API 时才会联网（指向本地 Ollama 则仍不出本机）。
 
 > **MarkItDown 是格式转换器，OmniDoc Pro 是 RAG 管道。** 它复用了 MarkItDown 的格式覆盖，在此基础上增加三级优雅降级（深度 → 广度 → LLM）、结构化分块（带元数据与偏移量）、内置 LLM 图像增强、SSRF 防护。如果你只需要"PDF 转 Markdown"，直接用 MarkItDown；如果你需要生产级 RAG 预处理管道，用 OmniDoc Pro。
 
@@ -25,7 +25,7 @@
 | **深度解析** | Word（`.docx`）/ Excel（`.xlsx`）结构化深度解析，保留表格、列表、代码块 |
 | **广度覆盖** | PDF / PPT / 图片 / 音频 / HTML / CSV / EPUB / 网页 URL 等 15+ 格式（MarkItDown 引擎） |
 | **优雅降级** | 深度引擎失败自动降级到广度引擎，单个文件出错不中断整批处理 |
-| **RAG 分块** | 内置 3 种分块策略（固定大小 / 句子 / Markdown 结构），输出带元数据 |
+| **RAG 分块** | 内置 4 种分块策略（固定大小 / 句子 / Markdown 结构 / 按 token），输出带元数据 |
 | **LLM 增强** | 可选 OpenAI / Ollama 图像描述，`asyncio.Semaphore` 限流，离线时自动跳过 |
 | **SSRF 防护** | URL 抓取自动拒绝内网 / 回环 / 保留 IP，防止服务器端请求伪造 |
 | **UI 解耦** | 核心层零 UI 依赖；Gradio WebUI 和 Typer CLI 只是薄壳 |
@@ -105,6 +105,7 @@ omnidoc convert report.docx -f md
 
 # 批量转换 + RAG 分块
 omnidoc convert docs/*.pdf docs/*.docx --chunk --chunk-strategy sentence --chunk-size 512
+omnidoc convert docs/*.md --chunk --chunk-strategy token --chunk-size 512   # 按 token 计数（需 pip install "omnidoc-pro[tokens]"）
 
 # 启用 LLM 图像描述
 omnidoc convert slides.pptx --llm --llm-base-url http://localhost:11434/v1 \

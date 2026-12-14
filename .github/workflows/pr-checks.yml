@@ -50,5 +50,29 @@ jobs:
       - name: Install deps
         run: pip install -e ".[full]"
 
+      - name: Test (pytest + coverage gate)
+        run: |
+          python -m coverage run --source=omnidoc -m pytest tests/ -v --tb=short
+          python -m coverage report --fail-under=85
+
+  # The release ships Windows .exe builds, so the suite also runs on Windows.
+  # textract (legacy .doc, in [full]) does not install cleanly on Windows, so
+  # this job installs every extra except legacy-doc; .doc tests use a stub.
+  test-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install deps
+        run: pip install -e ".[markitdown-all,gui,llm,cli,test,tokens]"
+
       - name: Test (pytest)
         run: python -m pytest tests/ -v --tb=short
