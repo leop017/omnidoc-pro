@@ -157,7 +157,8 @@ def safe_download_stem(source: str) -> str:
 
     if source.startswith(("http://", "https://")):
         parsed = urlparse(source)
-        raw = (parsed.netloc + parsed.path).rstrip("/")
+        # Drop ``user:pass@`` so credentials never end up in a file name.
+        raw = (parsed.netloc.rpartition("@")[2] + parsed.path).rstrip("/")
         if "/" in raw:
             raw = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", raw)
     else:

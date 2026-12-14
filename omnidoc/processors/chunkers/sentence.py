@@ -4,7 +4,8 @@ Greedily accumulates sentences until the running window reaches
 ``chunk_size`` characters, then emits a chunk and starts a new window that
 reuses up to ``chunk_overlap`` characters of context. Boundary detection
 is heuristic: any of ``.``, ``!``, ``?``, ``。``, ``！``, ``？`` followed by
-whitespace or end-of-string.
+whitespace or end-of-string. A single sentence longer than ``chunk_size``
+is hard-split into ``chunk_size - chunk_overlap``-character pieces.
 """
 
 from __future__ import annotations
@@ -55,7 +56,8 @@ class SentenceChunker(ChunkerInterface):
     dict (falling back to the defaults below when absent).
 
     ``start_index`` / ``end_index`` on each emitted :class:`Chunk` are
-    **byte offsets into the original (stripped) source text**: the
+    **character offsets into the stripped source text** (``doc.text.strip()``,
+    so they are shifted by any leading whitespace of ``doc.text``): the
     sentence-boundary walk records the exact position of every sentence,
     so offsets are not re-inferred via ``str.find`` heuristics.
     """
@@ -79,6 +81,16 @@ class SentenceChunker(ChunkerInterface):
         sentences = _split_with_offsets(text)
         if not sentences:
             return []
+        # A sentence longer than ``size`` would otherwise become one
+        # oversized chunk. Cut it into ``size - overlap`` pieces, so a piece
+        # plus the re-anchored overlap context still fits in ``size``.
+        # Sentences that already fit are left untouched.
+        piece = size - overlap
+        sentences = [
+            _Sentence(s[i:i + piece], s_start + i) if len(s) > size else _Sentence(s, s_start)
+            for s, s_start in sentences
+            for i in (range(0, len(s), piece) if len(s) > size else (0,))
+        ]
 
         # Walk the sentences greedily; for each emitted chunk we keep the
         # true source-text start offset of its first sentence and the end

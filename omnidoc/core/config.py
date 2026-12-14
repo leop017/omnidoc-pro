@@ -60,12 +60,13 @@ class CleaningSettings(BaseModel):
 
 
 class ChunkingSettings(BaseModel):
-    """Settings for the RAG chunkers (fixed / sentence / markdown)."""
+    """Settings for the RAG chunkers (fixed / sentence / markdown / token)."""
 
     enabled: bool = False
-    strategy: Literal["fixed", "sentence", "markdown"] = "fixed"
-    chunk_size: int = 512
+    strategy: Literal["fixed", "sentence", "markdown", "token"] = "fixed"
+    chunk_size: int = 512            # characters (fixed/sentence) or tokens (token)
     chunk_overlap: int = 64
+    encoding: str = "cl100k_base"    # tiktoken encoding for the token strategy
     max_chunk_size: int = 0          # >0 only caps the markdown chunker's split
 
     def validate_issues(self) -> list[str]:
@@ -79,7 +80,7 @@ class ChunkingSettings(BaseModel):
         if not self.enabled:
             return []
         issues: list[str] = []
-        if self.strategy in ("fixed", "sentence"):
+        if self.strategy in ("fixed", "sentence", "token"):
             if self.chunk_size <= 0:
                 issues.append("chunk_size 必须 > 0")
             if self.chunk_overlap < 0 or self.chunk_overlap >= self.chunk_size:

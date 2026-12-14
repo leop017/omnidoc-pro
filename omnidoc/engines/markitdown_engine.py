@@ -36,6 +36,8 @@ _UNPARSEABLE_EXTS = {".doc"}
 _MAX_REDIRECTS = 10
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _FETCH_TIMEOUT = 30.0
+# Max distinct validated addresses tried when the first cannot connect.
+_MAX_IP_ATTEMPTS = 3
 # Networks the stdlib ``ipaddress`` flags miss but that must never be
 # reachable through a fetched URL.
 _EXTRA_PRIVATE_NETS = (
@@ -178,7 +180,10 @@ def _fetch_via_ip(url: str, ip: str, timeout: float):
     target = parsed.path or "/"
     if parsed.query:
         target = f"{target}?{parsed.query}"
-    headers = {"Host": parsed.netloc, "User-Agent": "omnidoc/0.2", "Accept": "*/*"}
+    # ``netloc`` carries any ``user:pass@`` userinfo; it must not go into the
+    # Host header (malformed host, credentials sent in clear text).
+    host_header = parsed.netloc.rpartition("@")[2]
+    headers = {"Host": host_header, "User-Agent": "omnidoc/0.2", "Accept": "*/*"}
     pool_kwargs: dict[str, Any] = {
         "timeout": urllib3.Timeout(connect=timeout, read=timeout),
         "retries": False,
@@ -196,6 +201,31 @@ def _fetch_via_ip(url: str, ip: str, timeout: float):
         return pool.urlopen("GET", target, headers=headers, redirect=False, preload_content=True)
     finally:
         pool.close()
+
+
+def _fetch_first_reachable(url: str, ips, timeout: float):
+    """Try the validated IPs in DNS order until one accepts the connection.
+
+    A host often resolves to both IPv6 and IPv4; on a machine without IPv6
+    the first (IPv6) address cannot connect at all. Only connection-level
+    failures move on to the next address (at most ``_MAX_IP_ATTEMPTS``);
+    any other error, and any HTTP response, is returned/raised as before.
+    Every address tried was already validated by the caller.
+    """
+    from urllib3.exceptions import ConnectTimeoutError, MaxRetryError, NewConnectionError
+
+    unique: list[str] = []
+    for ip in ips:
+        if str(ip) not in unique:
+            unique.append(str(ip))
+    last_exc: Exception | None = None
+    for ip in unique[:_MAX_IP_ATTEMPTS]:
+        try:
+            return _fetch_via_ip(url, ip, timeout)
+        except (NewConnectionError, ConnectTimeoutError, MaxRetryError) as e:
+            last_exc = e
+    assert last_exc is not None
+    raise last_exc
 
 
 def _fetch_safe_html(url: str, timeout: float = _FETCH_TIMEOUT) -> str:
@@ -220,7 +250,7 @@ def _fetch_safe_html(url: str, timeout: float = _FETCH_TIMEOUT) -> str:
         bad = [ip for ip in ips if _is_private_ip(ip)]
         if bad:
             raise PermissionError("已阻止：重定向目标解析为内网 / 保留 IP（SSRF 防护）")
-        resp = _fetch_via_ip(current, str(ips[0]), timeout)
+        resp = _fetch_first_reachable(current, ips, timeout)
         # urllib3's HTTPResponse has no ``is_redirect`` / ``raise_for_status``
         # (those are ``requests`` APIs); read the numeric status instead.
         if resp.status in _REDIRECT_STATUSES:

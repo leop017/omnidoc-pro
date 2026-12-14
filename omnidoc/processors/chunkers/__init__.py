@@ -16,11 +16,13 @@ from omnidoc.processors.chunkers.base import coerce_to_document, make_chunk
 from omnidoc.processors.chunkers.fixed_size import FixedSizeChunker
 from omnidoc.processors.chunkers.markdown import MarkdownChunker
 from omnidoc.processors.chunkers.sentence import SentenceChunker
+from omnidoc.processors.chunkers.token import TokenChunker
 
 __all__ = [
     "FixedSizeChunker",
     "MarkdownChunker",
     "SentenceChunker",
+    "TokenChunker",
     "get_chunker",
     "coerce_to_document",
     "make_chunk",
@@ -33,7 +35,7 @@ def get_chunker(
     """Factory mirroring :func:`docconvert.chunkers.get_chunker`.
 
     Accepted ``strategy`` values: ``"fixed"`` / ``"fixed_size"``,
-    ``"sentence"``, ``"markdown"`` / ``"md"``. Anything else raises
+    ``"sentence"``, ``"markdown"`` / ``"md"``, ``"token"``. Anything else raises
     :class:`ValueError`. (Extra ``**kwargs`` are accepted but ignored — the
     OmniDoc chunkers are stateless and pull their parameters from ``config``.)
     """
@@ -44,4 +46,6 @@ def get_chunker(
         return SentenceChunker()
     if key in {"markdown", "md"}:
         return MarkdownChunker()
+    if key == "token":
+        return TokenChunker()
     raise ValueError(f"Unsupported chunking strategy: {strategy!r}")
