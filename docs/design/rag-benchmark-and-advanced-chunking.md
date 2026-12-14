@@ -1,7 +1,7 @@
 # 设计方案：RAG Benchmark + 高级 Chunk 策略
 
 - 状态：已评审（必要性 §6 / 可行性 §7，2026-10-12）· 暂缓实施，日后再做
-- 基线：omnidoc-pro 0.3.9（421 tests passed，chunk 偏移量 round-trip 不变量已验证）
+- 基线：omnidoc-pro 0.3.10（428 tests passed，chunk 偏移量 round-trip 不变量已验证）
 - 关联模块：`omnidoc/processors/chunkers/`、`omnidoc/core/config.py`、`omnidoc/controller/conversion.py`、`omnidoc/processors/pipeline.py`
 
 ---
@@ -201,7 +201,7 @@ parent_child: bool = False            # layout/markdown
 
 | 替代方案 | 否决理由 |
 |---|---|
-| 不做，维持现状 | 质量盲区持续；引擎侧任何重构都可能造成检索质量**静默回归**且现有测试无法拦截；0.3.9 已达加固平台期（审计确认无剩余零风险修复项），项目失去可度量的演进轴 |
+| 不做，维持现状 | 质量盲区持续；引擎侧任何重构都可能造成检索质量**静默回归**且现有测试无法拦截；0.3.10 修复了 URL 抓取等遗留缺陷后进入加固平台期，项目失去可度量的演进轴 |
 | 引入 LangChain/LlamaIndex splitter | 违背零硬依赖核心原则；外部 splitter **不保留源文偏移**——接入等于放弃审计已验证的 round-trip 核心资产 |
 | 引入 Ragas/TruLens 评测 | LLM-judge 中心、依赖网络、非确定性，与项目"离线可跑、双跑逐字节一致才进 CI"哲学冲突；BM25+结构指标是最小必要内核 |
 | 只修旧策略不加 benchmark | 审计已证明该类修复必然是行为变更，改完无法证明"变好了"还是"只是变了" |
@@ -253,4 +253,4 @@ parent_child: bool = False            # layout/markdown
 2. **策略注册点**：`omnidoc/processors/chunkers/__init__.py::get_chunker` 工厂表 + `config.py::ChunkingSettings` Literal。
 3. **降级与元数据注入统一走 pipeline**：`_chunk` 层做 semantic 预检降级；chunks 产出后做 breadcrumb/parent_child 后处理（勿散落进 chunker）。
 4. **验收门槛挂载**：`.github/workflows/pr-checks.yml` 新增 benchmark job（coverage=100% 硬门槛 + Recall@5/span_integrity 相对基线 −1pp 容差）。
-5. **开工前置**：重读本文件 §1.2 数据契约与 §2 各算法小节；基线测试需保持全绿（评审时点 404 passed；当前基线 421 passed）。
+5. **开工前置**：重读本文件 §1.2 数据契约与 §2 各算法小节；基线测试需保持全绿（评审时点 404 passed；当前基线 428 passed）。
