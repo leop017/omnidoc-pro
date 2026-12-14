@@ -4,6 +4,7 @@
 
 ## 版本
 
+- [0.3.10](./0.3.10.md) — 零风险修复：URL 抓取适配 urllib3 响应（P0）+ 代码块内 # 不再当标题 + 运行中事件循环的 LLM 增强 + URL source_format
 - [0.3.9](./0.3.9.md) — 零风险修复：LLM 图片 URL 净化（angle-bracket + title）+ WebUI 离线契约对齐
 - [0.3.8](./0.3.8.md) — 零风险修复：URL 抓取 charset 解析（带引号 charset / 未知 codec 回退 UTF-8）
 - [0.3.7](./0.3.7.md) — 零风险修复：CleaningSettings.enabled 实现 + WebUI LLM provider 透传
