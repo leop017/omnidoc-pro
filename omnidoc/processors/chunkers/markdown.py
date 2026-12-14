@@ -16,6 +16,31 @@ from omnidoc.core.interfaces import ChunkerInterface
 from omnidoc.processors.chunkers.base import coerce_to_document, make_chunk
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*$", re.MULTILINE)
+# A line opening or closing a fenced code block (``` or ~~~).
+_FENCE_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})", re.MULTILINE)
+
+
+def _fenced_ranges(text: str) -> list[tuple[int, int]]:
+    """Return ``(start, end)`` offsets of fenced code blocks in ``text``.
+
+    A ``# comment`` line inside a code block is not a heading; without this,
+    shell / Python snippets were split mid-block into fake sections. An
+    unclosed fence runs to the end of the text (CommonMark behaviour).
+    """
+    ranges: list[tuple[int, int]] = []
+    open_at: int | None = None
+    open_char = ""
+    open_len = 0
+    for m in _FENCE_RE.finditer(text):
+        fence = m.group(1)
+        if open_at is None:
+            open_at, open_char, open_len = m.start(), fence[0], len(fence)
+        elif fence[0] == open_char and len(fence) >= open_len:
+            ranges.append((open_at, m.end()))
+            open_at = None
+    if open_at is not None:
+        ranges.append((open_at, len(text)))
+    return ranges
 
 
 def _heading_elements_from_text(text: str) -> list[Element]:
@@ -36,8 +61,11 @@ def _heading_elements_from_text(text: str) -> list[Element]:
     """
     elements: list[Element] = []
     last = 0
+    fenced = _fenced_ranges(text)
     for m in _HEADING_RE.finditer(text):
         start = m.start()
+        if any(fs <= start < fe for fs, fe in fenced):
+            continue
         if start > last and text[last:start].strip():
             elements.append(
                 Element(

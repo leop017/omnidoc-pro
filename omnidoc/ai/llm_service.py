@@ -259,7 +259,18 @@ def _run_bounded(
 
         return list(await asyncio.gather(*(_describe(r) for r in refs), return_exceptions=True))
 
-    results = asyncio.run(_main())
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        results = asyncio.run(_main())
+    else:
+        # Called from inside a running event loop (Jupyter, an async web
+        # handler): ``asyncio.run`` would raise there, so run the batch on a
+        # fresh loop in a worker thread instead.
+        import concurrent.futures
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            results = pool.submit(asyncio.run, _main()).result()
     descs: list[str] = []
     failures: list[str] = []
     for (_, url), r in zip(refs, results):
