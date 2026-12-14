@@ -34,6 +34,7 @@ from omnidoc.core.interfaces import EngineInterface
 # them to this engine.
 _UNPARSEABLE_EXTS = {".doc"}
 _MAX_REDIRECTS = 10
+_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _FETCH_TIMEOUT = 30.0
 # Networks the stdlib ``ipaddress`` flags miss but that must never be
 # reachable through a fetched URL.
@@ -72,6 +73,15 @@ def _ext(source: str) -> str:
     import os
 
     return os.path.splitext(source)[1].lower()
+
+
+def _source_format(source: str) -> str:
+    """Format label for a source. For a URL only the path's extension counts:
+    ``os.path.splitext("https://example.com")`` would report the TLD
+    (``"com"``) as the format."""
+    if "://" in source:
+        return _ext(urlparse(source).path).lstrip(".") or "url"
+    return _ext(source).lstrip(".")
 
 
 def _resolve_ip(url: str):
@@ -211,13 +221,16 @@ def _fetch_safe_html(url: str, timeout: float = _FETCH_TIMEOUT) -> str:
         if bad:
             raise PermissionError("已阻止：重定向目标解析为内网 / 保留 IP（SSRF 防护）")
         resp = _fetch_via_ip(current, str(ips[0]), timeout)
-        if resp.is_redirect or resp.is_temporary_redirect:
+        # urllib3's HTTPResponse has no ``is_redirect`` / ``raise_for_status``
+        # (those are ``requests`` APIs); read the numeric status instead.
+        if resp.status in _REDIRECT_STATUSES:
             location = resp.headers.get("Location", "")
             if not location:
                 raise ValueError("重定向缺少 Location 头")
             current = urljoin(current, location)
             continue
-        resp.raise_for_status()
+        if resp.status >= 400:
+            raise ValueError(f"HTTP {resp.status}： {current}")
         charset = _charset_from_ctype(resp.headers.get("Content-Type", ""))
         # ``errors="replace"`` only guards against UnicodeDecodeError, but a
         # server-declared codec that CPython doesn't know (e.g. a misspelled
@@ -307,7 +320,7 @@ class MarkItDownEngine(EngineInterface):
     def convert_document(self, source: str, config: dict[str, Any]) -> DocumentResult:
         from omnidoc.core.document import ConversionStatus
 
-        result = DocumentResult(source=source, source_format=_ext(source).lstrip(".") or "url", engine=self.name)
+        result = DocumentResult(source=source, source_format=_source_format(source), engine=self.name)
         t0 = time.perf_counter()
         try:
             if "://" in source and not _is_safe_url(source):
