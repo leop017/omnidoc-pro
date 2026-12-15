@@ -135,17 +135,20 @@ def _unique_cli_name(stem: str, ext: str, used: set[str]) -> str:
 
     The numeric suffix lands on the stem (``report_1.chunks.jsonl``), since
     ``ext`` (e.g. ``chunks.jsonl``) may itself contain dots and must stay
-    intact.
+    intact. ``used`` holds :func:`output_name_key` keys, so names that differ
+    only by case (or Unicode normalisation) count as a collision.
     """
+    from omnidoc.core.document import output_name_key
+
     base = f"{stem}.{ext}"
-    if base not in used:
-        used.add(base)
+    if output_name_key(base) not in used:
+        used.add(output_name_key(base))
         return base
     n = 1
-    while f"{stem}_{n}.{ext}" in used:
+    while output_name_key(f"{stem}_{n}.{ext}") in used:
         n += 1
     unique = f"{stem}_{n}.{ext}"
-    used.add(unique)
+    used.add(output_name_key(unique))
     return unique
 
 
@@ -265,14 +268,14 @@ if typer is not None:
         )
         results = [_folder_result(s) if d else next(converted) for s, d in zip(sources, dirs)]
         if export_chunks:
-            from omnidoc.core.document import export_chunks_jsonl, safe_download_stem
+            from omnidoc.core.document import export_chunks_jsonl, output_name_key, safe_download_stem
 
             used: set[str] = set()
             for r in results:
                 if not r.chunks:
                     continue
                 for p in r.output_paths:
-                    used.add(os.path.basename(p))
+                    used.add(output_name_key(os.path.basename(p)))
                 path = os.path.join(
                     output_dir or ".",
                     _unique_cli_name(safe_download_stem(r.source), "chunks.jsonl", used),

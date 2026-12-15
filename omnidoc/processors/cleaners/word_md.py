@@ -14,6 +14,7 @@ import re
 from typing import Any, Optional
 
 from omnidoc.core.interfaces import CleanerInterface
+from omnidoc.processors.markdown_fences import is_fence_opener
 
 _UNESCAPE_PATTERN = re.compile(r"\\([\\\[\]\-.\(\)])")
 _HORIZ_WS_PATTERN = re.compile(r"[ \t]+")
@@ -122,6 +123,8 @@ class WordMdCleaner(CleanerInterface):
         # as the opener and nothing but whitespace after it. A ``~~~`` line
         # inside a ```` ``` ```` block (or ```` ``` ```` inside ```` ```` ````)
         # is content, not a toggle. An unclosed fence runs to end of input.
+        # A backtick run whose info string contains a backtick does not open
+        # a fence (``is_fence_opener``, shared with the chunker).
         open_char = ""
         open_len = 0
         mask: list[bool] = []
@@ -130,6 +133,9 @@ class WordMdCleaner(CleanerInterface):
             if m:
                 fence, rest = m.group(1), m.group(2)
                 if not open_char:
+                    if not is_fence_opener(fence, rest):
+                        mask.append(self._is_code_line(line))
+                        continue
                     open_char, open_len = fence[0], len(fence)
                 elif fence[0] == open_char and len(fence) >= open_len and not rest.strip():
                     open_char, open_len = "", 0

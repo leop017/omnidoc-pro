@@ -9,7 +9,7 @@
 <p>
   <a href="https://pypi.org/project/omnidoc-pro/"><img alt="PyPI 版本" src="https://img.shields.io/pypi/v/omnidoc-pro?label=PyPI&color=blueviolet"></a>
   <img alt="Python 版本" src="https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blueviolet">
-  <img alt="测试" src="https://img.shields.io/badge/tests-806%20passed-rgb:4c1,1f6,1d4">
+  <img alt="测试" src="https://img.shields.io/badge/tests-852%20passed-rgb:4c1,1f6,1d4">
   <a href="./LICENSE"><img alt="许可" src="https://img.shields.io/badge/license-GPL%20v3%20%7C%20Commercial-rgb:4c1,1f6,1d4"></a>
 </p>
 <p>
@@ -160,40 +160,85 @@ for chunk in result.chunks:
 
 ### 输出示例
 
-转换一个 Excel 文件（`sales_2025.xlsx`，含两个 Sheet）并分块后的 Markdown 输出：
+以下示例均为当前版本的实际输出。转换一个 Excel 文件（`sales_2025.xlsx`，含「销售汇总」「明细」两个 Sheet）得到的 Markdown（`omnidoc convert sales_2025.xlsx -f md`）：
 
 ````markdown
-<!-- source: sales_2025.xlsx | 2 sheets | 14 rows total -->
-## Sheet: 销售汇总
+<!-- source: sales_2025.xlsx | sheet: 销售汇总 | rows: 3 | cols: 3 -->
 
 | 部门 | 金额 | 状态 |
-|------|------|------|
-| 华东 | ¥1,234.00 | 已审核 |
-| 华南 | ¥5,678.00 | 待审批 |
-| 华北 | ¥3,210.00 | 已审核 |
+| --- | --- | --- |
+| 华东 | 1234 | 已审核 |
+| 华南 | 5678 | 待审批 |
+| 华北 | 3210 | 已审核 |
 
-## Sheet: 明细
+<!-- source: sales_2025.xlsx | sheet: 明细 | rows: 2 | cols: 4 -->
 
 | 客户 | 订单号 | 金额 | 备注 |
-|------|--------|------|------|
-| 张三 | ORD-2025-001 | ¥200.00 | （合并单元格已展开） |
-| 李四 | ORD-2025-002 | ¥450.00 | VIP |
+| --- | --- | --- | --- |
+| 张三 | ORD-2025-001 | 200 | 首单 |
+| 李四 | ORD-2025-002 | 450 | VIP |
 ````
 
-`--chunk --chunk-strategy markdown --json` 的分块输出：
+每个 Sheet 以一行 `<!-- source: … | sheet: … | rows: … | cols: … -->` 注释开头，而不是 `## Sheet:` 标题。因此 `markdown` 分块策略（按标题切分）会把没有标题的小工作簿放进同一个分块；需要更细的切分时可改用 `fixed` / `sentence` / `token` 并调小 `--chunk-size`。
+
+`omnidoc convert sales_2025.xlsx --chunk --chunk-strategy markdown --json` 的输出：每个输入文件一个结果对象（列表），分块位于 `chunks` 中，`chunk_index` / `chunk_count` 在每个分块的 `metadata` 里：
 
 ```json
 [
-  {"text": "## Sheet: 销售汇总\n\n| 部门 | 金额 | 状态 |\n...",
-   "start_index": 0, "end_index": 156,
-   "chunk_index": 0, "chunk_count": 3, "sheet_name": "销售汇总"},
-  {"text": "## Sheet: 明细\n\n| 客户 | 订单号 | 金额 | 备注 |\n...",
-   "start_index": 157, "end_index": 298,
-   "chunk_index": 1, "chunk_count": 3, "sheet_name": "明细"}
+  {
+    "source": "sales_2025.xlsx",
+    "source_format": "xlsx",
+    "engine": "deep",
+    "status": "ok",
+    "fallback_used": false,
+    "success": true,
+    "chunk_count": 1,
+    "metadata": {
+      "source": "sales_2025.xlsx",
+      "format": "xlsx",
+      "sheet_count": 2,
+      "skipped": [],
+      "sheets": [
+        {
+          "sheet": "销售汇总",
+          "rows": 3,
+          "cols": 3
+        },
+        {
+          "sheet": "明细",
+          "rows": 2,
+          "cols": 4
+        }
+      ]
+    },
+    "output_paths": [],
+    "warnings": [],
+    "errors": [],
+    "elapsed": 0.5352124770006412,
+    "markdown": "<!-- source: sales_2025.xlsx | sheet: 销售汇总 | rows: 3 | cols: 3 -->\n\n| 部门 | 金额 | 状态 |\n| --- | --- | --- |\n| 华东 | 1234 | 已审核 |\n| 华南 | 5678 | 待审批 |\n| 华北 | 3210 | 已审核 |\n\n<!-- source: sales_2025.xlsx | sheet: 明细 | rows: 2 | cols: 4 -->\n\n| 客户 | 订单号 | 金额 | 备注 |\n| --- | --- | --- | --- |\n| 张三 | ORD-2025-001 | 200 | 首单 |\n| 李四 | ORD-2025-002 | 450 | VIP |",
+    "chunks": [
+      {
+        "text": "<!-- source: sales_2025.xlsx | sheet: 销售汇总 | rows: 3 | cols: 3 -->\n\n| 部门 | 金额 | 状态 |\n| --- | --- | --- |\n| 华东 | 1234 | 已审核 |\n| 华南 | 5678 | 待审批 |\n| 华北 | 3210 | 已审核 |\n\n<!-- source: sales_2025.xlsx | sheet: 明细 | rows: 2 | cols: 4 -->\n\n| 客户 | 订单号 | 金额 | 备注 |\n| --- | --- | --- | --- |\n| 张三 | ORD-2025-001 | 200 | 首单 |\n| 李四 | ORD-2025-002 | 450 | VIP |",
+        "metadata": {
+          "header": "",
+          "chunk_index": 0,
+          "chunk_count": 1
+        },
+        "start_index": 0,
+        "end_index": 347
+      }
+    ]
+  }
 ]
 ```
 
-每个 chunk 均携带 `chunk_index` / `chunk_count`（进度提示）及源文件元数据，可直接写入向量数据库的 metadata 字段。
+`omnidoc convert sales_2025.xlsx --chunk --chunk-strategy markdown --output-dir out --export-chunks` 除各 Sheet 的 Markdown 文件外，还会为每个有分块的结果写一个 `out/<文件名>.chunks.jsonl`，每行一个分块：
+
+```jsonl
+{"source": "sales_2025.xlsx", "engine": "deep", "start_index": 0, "end_index": 347, "metadata": {"header": "", "chunk_index": 0, "chunk_count": 1}, "text": "<!-- source: sales_2025.xlsx | sheet: 销售汇总 | rows: 3 | cols: 3 -->\n\n| 部门 | 金额 | 状态 |\n| --- | --- | --- |\n| 华东 | 1234 | 已审核 |\n| 华南 | 5678 | 待审批 |\n| 华北 | 3210 | 已审核 |\n\n<!-- source: sales_2025.xlsx | sheet: 明细 | rows: 2 | cols: 4 -->\n\n| 客户 | 订单号 | 金额 | 备注 |\n| --- | --- | --- | --- |\n| 张三 | ORD-2025-001 | 200 | 首单 |\n| 李四 | ORD-2025-002 | 450 | VIP |"}
+```
+
+每个分块都带 `source` / `engine` / 起止偏移和 `metadata`（含 `chunk_index` / `chunk_count`），可直接写入向量数据库的 metadata 字段。
 
 ## 📋 支持格式
 
@@ -234,7 +279,7 @@ omnidoc/
 ├── core/         # OmniDocConfig / Document / Chunk / 接口
 ├── engines/      # DeepEngine（深度）+ MarkItDownEngine（广度 + SSRF 防护）
 ├── controller/   # EngineRouter（路由/降级链）+ ConversionController（唯一入口）
-├── processors/   # 清洗 + 3 种分块器 + LlmEnhancer
+├── processors/   # 清洗 + 4 种分块器（fixed / sentence / markdown / token）+ LlmEnhancer
 ├── ai/           # LLM 服务（连接探测 / 图像描述 / 限流）
 └── ui/           # CLI（Typer）+ WebUI（Gradio）薄壳
 ```
@@ -312,7 +357,7 @@ git push origin vX.Y.Z
 
 ## 📊 版本
 
-当前版本 **0.3.16** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
+当前版本 **0.3.17** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
 
 ## 👤 致谢
 
