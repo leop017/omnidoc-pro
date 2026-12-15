@@ -337,3 +337,47 @@ class TestApply:
         assert pdf_vision._strip_fence("```\n# T\nbody\n```") == "# T\nbody"
         assert pdf_vision._strip_fence("plain") == "plain"
         assert pdf_vision._strip_fence("") == ""
+
+
+# ── CLI / WebUI switches ───────────────────────────────────────
+
+
+class TestUiSwitches:
+    def test_cli_build_config_passes_switch(self):
+        from omnidoc.ui import cli
+
+        cfg = cli._build_config(
+            "md", False, True, True, False, "fixed", 512, 64, 0, False,
+            True, "http://u", "k", "m", "", "openai", True, 7,
+        )
+        assert cfg.llm.pdf_vision is True and cfg.llm.pdf_vision_max_pages == 7
+        default = cli._build_config("md", False, True, True, False, "fixed", 512, 64, 0, False, False, "", "", "", "")
+        assert default.llm.pdf_vision is False
+
+    def test_cli_rejects_pdf_vision_without_llm(self, tmp_path):
+        typer_testing = pytest.importorskip("typer.testing")
+        from omnidoc.ui import cli
+
+        res = typer_testing.CliRunner().invoke(cli.app, ["convert", str(tmp_path / "x.pdf"), "--pdf-vision"])
+        assert res.exit_code == 2
+        assert "--pdf-vision" in res.output
+
+    def test_webui_build_config_passes_switch(self):
+        pytest.importorskip("gradio")
+        from omnidoc.ui import webui
+
+        cfg = webui._build_config(
+            "md", False, True, True, False, "fixed", 512, 64, 0, False,
+            True, "http://u", "k", "m", "", "openai", True,
+        )
+        assert cfg.llm.pdf_vision is True
+
+    def test_webui_rejects_pdf_vision_without_llm(self):
+        pytest.importorskip("gradio")
+        from omnidoc.ui import webui
+
+        out = webui._on_convert(
+            None, "https://example.com", "md", False, True, True, False, "fixed", 512, 64, 0,
+            False, False, "", "", "", "", "openai", True,
+        )
+        assert out[1] == "校验失败" and "扫描版 PDF" in out[0]

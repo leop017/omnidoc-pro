@@ -140,6 +140,7 @@ def _build_config(
     llm_model: str,
     llm_prompt: str,
     llm_provider: str = "",
+    pdf_vision: bool = False,
 ) -> OmniDocConfig:
     cfg = OmniDocConfig(
         output_fmt=output_fmt,
@@ -159,6 +160,7 @@ def _build_config(
     cfg.llm.model = llm_model or ""
     cfg.llm.prompt = llm_prompt or ""
     cfg.llm.provider = llm_provider or os.environ.get("OMNIDOC_LLM_PROVIDER", "openai")
+    cfg.llm.pdf_vision = bool(pdf_vision)
     return cfg
 
 
@@ -241,6 +243,7 @@ def _on_convert(
     llm_model,
     llm_prompt,
     llm_provider="",
+    pdf_vision=False,
 ):
     """Convert every uploaded file / URL via the controller (batch-safe)."""
     # gr.File(type="filepath") hands the callback plain path *strings*;
@@ -273,6 +276,8 @@ def _on_convert(
     )
     if issue:
         return f"❌ 分块参数校验失败：{issue}", "校验失败", "—", None
+    if pdf_vision and not llm_enabled and not offline_mode:
+        return "❌ 扫描版 PDF 转写需要先勾选“使用 LLM 描述图片”并配置模型", "校验失败", "—", None
 
     from omnidoc import get_controller
 
@@ -280,6 +285,7 @@ def _on_convert(
         output_fmt, enhanced_md, deep_first, allow_fallback,
         chunking_enabled, chunk_strategy, chunk_size, chunk_overlap, chunk_max_size,
         offline_mode, llm_enabled, llm_base_url, llm_api_key, llm_model, llm_prompt, llm_provider,
+        pdf_vision,
     )
     out_dir = tempfile.mkdtemp(prefix="omnidoc_webui_")
     cfg.output_dir = out_dir
@@ -356,6 +362,11 @@ def build_app() -> gr.Blocks:
                     # mirror of CLI `--llm-provider`. Lets the test-ahead probe
                     # apply the same provider-aware api_key gating as CLI.
                     llm_provider = gr.Radio(["openai", "ollama"], value="openai", label="Provider")
+                    pdf_vision = gr.Checkbox(
+                        False,
+                        label="扫描版 PDF：用视觉模型转写没有文字层的页",
+                        info="会把这些页渲染成图片发送给上面配置的模型；需 pip install \"omnidoc-pro[vision]\"",
+                    )
                     with gr.Row():
                         test_btn = gr.Button("测试连接", size="sm", variant="secondary")
                         llm_status = gr.Textbox(interactive=False, label=None)
@@ -377,7 +388,7 @@ def build_app() -> gr.Blocks:
                 chunking_enabled, chunk_strategy, chunk_size, chunk_overlap,
                 chunk_max_size,
                 offline_mode, llm_enabled, llm_base_url, llm_api_key, llm_model, llm_prompt,
-                llm_provider],
+                llm_provider, pdf_vision],
         outputs=[md_out, status_box, count_box, file_out],
     )
     return app

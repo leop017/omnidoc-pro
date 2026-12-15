@@ -1,6 +1,6 @@
 # 设计方案：扫描版 PDF 的视觉模型转写（PDF Vision）
 
-- 状态：P1 已实施（2026-12-15，`omnidoc/ai/pdf_vision.py`）· P2 / P3 未实施
+- 状态：P1、P2 已实施（2026-12-15，`omnidoc/ai/pdf_vision.py`，CLI `--pdf-vision`，WebUI 复选框）· P3 未实施
 - 基线：omnidoc-pro 0.3.11，MarkItDown 0.1.10
 - 关联模块：`omnidoc/engines/markitdown_engine.py`、`omnidoc/ai/llm_service.py`、`omnidoc/core/config.py`、`omnidoc/processors/pipeline.py`
 
