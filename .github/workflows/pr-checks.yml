@@ -72,7 +72,7 @@ jobs:
           cache: pip
 
       - name: Install deps
-        run: pip install -e ".[markitdown-all,gui,llm,cli,test,tokens]"
+        run: pip install -e ".[markitdown-all,gui,llm,cli,test,tokens,vision]"
 
       - name: Test (pytest)
         run: python -m pytest tests/ -v --tb=short

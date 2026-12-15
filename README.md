@@ -27,6 +27,7 @@
 | **优雅降级** | 深度引擎失败自动降级到广度引擎，单个文件出错不中断整批处理 |
 | **RAG 分块** | 内置 4 种分块策略（固定大小 / 句子 / Markdown 结构 / 按 token），输出带元数据 |
 | **LLM 增强** | 可选 OpenAI / Ollama 图像描述，`asyncio.Semaphore` 限流，离线时自动跳过 |
+| **扫描版 PDF** | 可选：用视觉模型逐字转写没有文字层的 PDF 页，混合 PDF 只补扫描页（默认关闭，需 `[vision]`） |
 | **SSRF 防护** | URL 抓取自动拒绝内网 / 回环 / 保留 IP，防止服务器端请求伪造 |
 | **UI 解耦** | 核心层零 UI 依赖；Gradio WebUI 和 Typer CLI 只是薄壳 |
 
@@ -83,6 +84,7 @@ pip install omnidoc-pro
 pip install "omnidoc-pro[markitdown]"   # 广度引擎核心（PDF/PPTX/HTML/CSV/图片等）
 pip install "omnidoc-pro[markitdown-all]"  # 广度引擎全量（含 PDF/PPTX/.msg/音频/YouTube 全部可选解析器）
 pip install "omnidoc-pro[llm]"          # LLM 图像描述
+pip install "omnidoc-pro[vision]"       # 扫描版 PDF 视觉转写（pypdfium2，配合 [llm]）
 pip install "omnidoc-pro[cli]"         # Typer 命令行
 pip install "omnidoc-pro[gui]"         # Gradio WebUI
 ```
@@ -110,6 +112,10 @@ omnidoc convert docs/*.md --chunk --chunk-strategy token --chunk-size 512   # �
 # 启用 LLM 图像描述
 omnidoc convert slides.pptx --llm --llm-base-url http://localhost:11434/v1 \
     --llm-api-key sk-xxx --llm-model llama3 --json
+
+# 扫描版 PDF：用视觉模型转写没有文字层的页（模型需支持图片输入）
+omnidoc convert scanned.pdf --llm --pdf-vision --llm-base-url http://localhost:11434/v1 \
+    --llm-provider ollama --llm-model qwen2.5vl
 
 # JSON 输出（适合 RAG 管线集成）
 omnidoc convert data.xlsx --json

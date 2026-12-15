@@ -23,6 +23,7 @@ import time
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
+from omnidoc.ai import pdf_vision
 from omnidoc.ai.llm_service import _api_key_ok, _placeholder_api_key
 from omnidoc.core.document import Document, DocumentResult
 from omnidoc.core.interfaces import EngineInterface
@@ -352,6 +353,7 @@ class MarkItDownEngine(EngineInterface):
 
         result = DocumentResult(source=source, source_format=_source_format(source), engine=self.name)
         t0 = time.perf_counter()
+        vision_meta = None
         try:
             if "://" in source and not _is_safe_url(source):
                 result.status = ConversionStatus.ERROR
@@ -359,6 +361,12 @@ class MarkItDownEngine(EngineInterface):
                 result.markdown = f"## ⚠️ {source}\n\n_已阻止：该地址解析为内网 / 保留 IP（SSRF 防护）_\n"
             else:
                 result.markdown = self._convert(source, config)
+                if pdf_vision.is_enabled(source, config):
+                    result.markdown, vision_warnings, vision_meta = pdf_vision.apply_pdf_vision(
+                        source, result.markdown, config
+                    )
+                    for w in vision_warnings:
+                        result.add_warning(w)
                 # MarkItDown swallows per-file conversion failures (empty
                 # payload) or falls back to echoing the raw binary bytes —
                 # both must count as conversion failures, otherwise the
@@ -373,7 +381,10 @@ class MarkItDownEngine(EngineInterface):
                         if not result.markdown
                         else "转换结果为原始文件回显：所有转换器均失败（文件可能已损坏）"
                     )
-            result.document = Document(text=result.markdown)
+            result.document = Document(
+                text=result.markdown,
+                metadata={"pdf_vision": vision_meta} if vision_meta else {},
+            )
         except Exception as e:  # noqa: BLE001 - breadth engine already degrades softly
             result.status = ConversionStatus.ERROR
             result.add_error(f"{type(e).__name__}: {e}")

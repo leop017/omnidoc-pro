@@ -37,6 +37,8 @@ def _resolve_llm(
     prompt: str,
     offline: bool,
     provider: str = "",
+    pdf_vision: bool = False,
+    pdf_vision_max_pages: int = 50,
 ) -> LlmSettings:
     """Merge CLI flags with env-var fallbacks into :class:`LlmSettings`."""
     return LlmSettings(
@@ -46,6 +48,8 @@ def _resolve_llm(
         api_key=api_key or os.environ.get(_API_KEY_ENV, ""),
         model=model or os.environ.get(_MODEL_ENV, ""),
         prompt=prompt,
+        pdf_vision=pdf_vision,
+        pdf_vision_max_pages=pdf_vision_max_pages,
     )
 
 
@@ -66,6 +70,8 @@ def _build_config(
     llm_model: str,
     llm_prompt: str,
     llm_provider: str = "",
+    pdf_vision: bool = False,
+    pdf_vision_max_pages: int = 50,
 ) -> OmniDocConfig:
     cfg = OmniDocConfig(
         output_fmt=output_fmt,
@@ -80,7 +86,8 @@ def _build_config(
     cfg.chunking.chunk_overlap = chunk_overlap
     cfg.chunking.max_chunk_size = chunk_max_size
     cfg.llm = _resolve_llm(
-        llm_enabled, llm_base_url, llm_api_key, llm_model, llm_prompt, offline, llm_provider
+        llm_enabled, llm_base_url, llm_api_key, llm_model, llm_prompt, offline, llm_provider,
+        pdf_vision, pdf_vision_max_pages,
     )
     return cfg
 
@@ -155,6 +162,11 @@ if typer is not None:
         llm_api_key: str = typer.Option("", "--llm-api-key", help="LLM API Key（或 env OMNIDOC_LLM_API_KEY）"),
         llm_model: str = typer.Option("", "--llm-model", help="LLM 模型名（或 env OMNIDOC_LLM_MODEL）"),
         llm_prompt: str = typer.Option("", "--llm-prompt", help="自定义图像描述 Prompt"),
+        pdf_vision: bool = typer.Option(
+            False, "--pdf-vision",
+            help="用视觉模型转写 PDF 中没有文字层的页（扫描件）；需同时启用 --llm，并安装 vision 可选依赖",
+        ),
+        pdf_vision_max_pages: int = typer.Option(50, "--pdf-vision-max-pages", help="单个 PDF 最多转写的页数"),
         output_dir: str = typer.Option("", "--output-dir", help="结果文件落地目录（深度引擎写盘）"),
         export_chunks: bool = typer.Option(False, "--export-chunks", help="把分块结果导出为 JSONL 文件"),
         json_out: bool = typer.Option(False, "--json", help="以 JSON 输出全部结果"),
@@ -165,7 +177,11 @@ if typer is not None:
             output_fmt, enhanced_md, not no_deep_first, not no_fallback,
             chunk, chunk_strategy, chunk_size, chunk_overlap, chunk_max_size,
             offline, llm, llm_base_url, llm_api_key, llm_model, llm_prompt, llm_provider,
+            pdf_vision, pdf_vision_max_pages,
         )
+        if pdf_vision and not llm and not offline:
+            typer.echo("❌ --pdf-vision 需要同时启用 --llm 并配置模型")
+            raise typer.Exit(code=2)
         issues = cfg.chunking.validate_issues()
         if issues:
             typer.echo(f"❌ 分块参数校验失败：{'；'.join(issues)}")

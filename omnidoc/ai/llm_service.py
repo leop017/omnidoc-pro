@@ -236,7 +236,10 @@ def _describeable_image_refs(markdown: str) -> list[tuple[str, str]]:
 
 
 def _run_bounded(
-    client: Any, llm: dict[str, Any], refs: list[tuple[str, str]]
+    client: Any,
+    llm: dict[str, Any],
+    refs: list[tuple[str, str]],
+    worker: Any = None,
 ) -> tuple[list[str], list[str]]:
     """Describe ``refs`` concurrently, gated by an ``asyncio.Semaphore``.
 
@@ -246,7 +249,12 @@ def _run_bounded(
     to ``refs`` (empty string on failure) and ``failures`` collects one
     ``url → reason`` line per failed image, so per-image errors surface
     instead of being silently swallowed.
+
+    ``worker(client, llm, url)`` performs one blocking call; it defaults to
+    :func:`_describe_one` (image description). PDF vision passes its own
+    page-transcription worker and reuses the same bounding.
     """
+    call = worker or _describe_one
     raw = llm.get("max_concurrency") or DEFAULT_MAX_CONCURRENCY
     max_concurrency = max(1, int(raw))
 
@@ -255,7 +263,7 @@ def _run_bounded(
 
         async def _describe(ref: tuple[str, str]) -> str:
             async with sem:
-                return await asyncio.to_thread(_describe_one, client, llm, ref[1])
+                return await asyncio.to_thread(call, client, llm, ref[1])
 
         return list(await asyncio.gather(*(_describe(r) for r in refs), return_exceptions=True))
 
@@ -273,12 +281,15 @@ def _run_bounded(
             results = pool.submit(asyncio.run, _main()).result()
     descs: list[str] = []
     failures: list[str] = []
-    for (_, url), r in zip(refs, results):
+    for (ref, url), r in zip(refs, results):
         if isinstance(r, str):
             descs.append(r)
         else:
             descs.append("")
-            failures.append(f"{url} → {type(r).__name__}: {r}"[:200])
+            # A data: URI would fill the 200-char budget with base64 and hide
+            # the actual reason; name the item by its ref instead.
+            label = ref if url.startswith("data:") else url
+            failures.append(f"{label} → {type(r).__name__}: {r}"[:200])
     return descs, failures
 
 

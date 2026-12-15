@@ -29,6 +29,12 @@ class LlmSettings(BaseModel):
     prompt: str = ""
     timeout: float = 30.0
     max_concurrency: int = 3
+    # PDF vision: transcribe PDF pages without a text layer (opt-in).
+    pdf_vision: bool = False
+    pdf_vision_prompt: str = ""       # empty = built-in transcription prompt
+    pdf_vision_dpi: int = 150
+    pdf_vision_min_chars: int = 16    # fewer chars than this = page lacks text
+    pdf_vision_max_pages: int = 50    # per-file cap on transcribed pages
 
     def is_usable(self) -> bool:
         if not self.enabled or not self.base_url or not self.model:
