@@ -1,7 +1,7 @@
 # 设计方案：RAG Benchmark + 高级 Chunk 策略
 
 - 状态：已评审（必要性 §6 / 可行性 §7，2026-10-12）· 暂缓实施，日后再做
-- 基线：omnidoc-pro 0.3.13（510 tests passed，chunk 偏移量 round-trip 不变量已验证）
+- 基线：omnidoc-pro 0.3.14（523 tests passed，chunk 偏移量 round-trip 不变量已验证）
 - 关联模块：`omnidoc/processors/chunkers/`、`omnidoc/core/config.py`、`omnidoc/controller/conversion.py`、`omnidoc/processors/pipeline.py`
 
 ---
