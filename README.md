@@ -193,7 +193,7 @@ for chunk in result.chunks:
 | 广度 | PDF `.pdf` | MarkItDownEngine |
 | 广度 | PPT `.ppt` `.pptx` | MarkItDownEngine |
 | 广度 | 图片 `.png` `.jpg` `.jpeg` `.webp` `.gif` | MarkItDownEngine |
-| 广度 | 音频 `.mp3` `.wav` `.m4a` | MarkItDownEngine（需 whisper） |
+| 广度 | 音频 `.mp3` `.wav` `.m4a` | MarkItDownEngine（需 `[markitdown-all]`；mp3 / m4a 另需 ffmpeg。转写会把音频上传到 Google 语音识别服务，默认按英语识别） |
 | 广度 | 网页 `http(s)://...` | MarkItDownEngine（+ SSRF 防护） |
 | 广度 | HTML `.html` `.htm` | MarkItDownEngine |
 | 广度 | CSV `.csv` | MarkItDownEngine |
