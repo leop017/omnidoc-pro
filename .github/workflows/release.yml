@@ -92,7 +92,7 @@ jobs:
           pip install pyinstaller
           # 必须装全量可选依赖，与 0.1.0 本地构建环境对齐（spec 里 collect_all 依赖 gradio/markitdown/magika 等的完整依赖树）
           # markitdown[all] 带全引擎（PDF/PPT/图片/音频/URL），collect_all('markitdown') 才能收全
-          pip install -e ".[markitdown-all,gui,llm,cli,test,legacy-doc]"
+          pip install -e ".[markitdown-all,gui,llm,cli,test,legacy-doc,tokens,vision]"
 
       - name: Build CLI exe
         run: |
@@ -161,6 +161,8 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          # workflow_dispatch 时 github.ref 是分支而非 tag，必须显式指定 tag
+          tag_name: ${{ inputs.ref || github.ref_name }}
           files: |
             dist/*
           generate_release_notes: false

@@ -92,9 +92,14 @@ class MarkItDownSettings(BaseModel):
         import codecs
 
         try:
-            codecs.lookup(name)
+            info = codecs.lookup(name)
         except LookupError:
             return f"未知的文本编码：{name}"
+        # bytes-to-bytes / str-to-str codecs (base64, hex, zlib, rot13, ...)
+        # are registered with ``_is_text_encoding=False`` and cannot decode a
+        # text file; reject them before the run instead of failing per file.
+        if not getattr(info, "_is_text_encoding", True):
+            return f"不是文本编码：{name}"
         return None
 
     def validate_issues(self) -> list[str]:
@@ -118,6 +123,18 @@ class MarkItDownSettings(BaseModel):
         return issues
 
 
+# Strategy names accepted by ``omnidoc.processors.chunkers.get_chunker``
+# (case-insensitive, aliases included), mapped to their canonical name.
+_CHUNK_STRATEGY_ALIASES = {
+    "fixed": "fixed",
+    "fixed_size": "fixed",
+    "sentence": "sentence",
+    "markdown": "markdown",
+    "md": "markdown",
+    "token": "token",
+}
+
+
 class ChunkingSettings(BaseModel):
     """Settings for the RAG chunkers (fixed / sentence / markdown / token)."""
 
@@ -138,8 +155,13 @@ class ChunkingSettings(BaseModel):
         """
         if not self.enabled:
             return []
+        strategy = _CHUNK_STRATEGY_ALIASES.get(str(self.strategy).lower())
+        if strategy is None:
+            return [
+                f"不支持的分块策略：{self.strategy}（可选 fixed/sentence/markdown/token）"
+            ]
         issues: list[str] = []
-        if self.strategy in ("fixed", "sentence", "token"):
+        if strategy in ("fixed", "sentence", "token"):
             if self.chunk_size <= 0:
                 issues.append("chunk_size 必须 > 0")
             if self.chunk_overlap < 0 or self.chunk_overlap >= self.chunk_size:

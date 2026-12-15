@@ -15,7 +15,12 @@ from omnidoc.core.document import Chunk, Document, Element
 from omnidoc.core.interfaces import ChunkerInterface
 from omnidoc.processors.chunkers.base import coerce_to_document, make_chunk
 
-_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*$", re.MULTILINE)
+# ATX heading. The separator after the ``#`` run may be any whitespace EXCEPT
+# a newline (``[^\S\n]`` keeps U+3000 / ``\r`` / tab separators working as
+# before); a bare ``#`` line takes the second branch and gets an empty title
+# instead of swallowing the next line as its title. The trailing ``\s*$`` is
+# unchanged, so match spans (and chunk offsets) of ordinary headings are too.
+_HEADING_RE = re.compile(r"^(#{1,6})(?:[^\S\n]+(.*?)|(?=\n))\s*$", re.MULTILINE)
 # A line opening or closing a fenced code block (``` or ~~~).
 _FENCE_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})", re.MULTILINE)
 
@@ -79,7 +84,7 @@ def _heading_elements_from_text(text: str) -> list[Element]:
         elements.append(
             Element(
                 "heading",
-                m.group(2),
+                m.group(2) or "",
                 metadata={"level": len(m.group(1)), "start": start, "end": m.end()},
             )
         )

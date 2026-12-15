@@ -69,6 +69,8 @@ Windows 用户可下载独立可执行文件（已内置 Python + 全部依赖�
 - [`omnidoc.exe`](https://github.com/leop017/omnidoc-pro/releases) — CLI 版（双击或拖文件转换）
 - [`omnidoc-web.exe`](https://github.com/leop017/omnidoc-pro/releases) — WebUI 版（自动开浏览器）
 
+> 注：exe 中 token 分块（tiktoken）首次使用需联网下载编码文件，之后会缓存；离线环境请改用其他分块策略。
+
 Linux / macOS 用户请通过 `pip install` 安装。
 
 ### 安装

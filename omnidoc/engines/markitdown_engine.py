@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import io
 import ipaddress
+import re
 import socket
 import time
 from typing import Any
@@ -53,7 +54,7 @@ _EXTRA_PRIVATE_NETS = (
 # Binary formats whose MarkItDown "plain-text fallback" output is always
 # garbage: when every real converter fails, MarkItDown 0.1.x echoes the raw
 # file bytes decoded as text instead of raising.
-_BINARY_ECHO_EXTS = {".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip"}
+_BINARY_ECHO_EXTS = {".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip", ".pdf"}
 # Local text formats an explicit ``markitdown.charset`` applies to. Other
 # files never get it: MarkItDown's plain-text converter accepts *any* stream
 # that carries a charset, so a PDF/Office file whose real converter fails
@@ -82,7 +83,12 @@ def _is_plain_text_echo(source: str, markdown: str) -> bool:
         raw = Path(source).read_bytes().decode("utf-8", errors="replace")
     except Exception:  # noqa: BLE001 - unreadable source: let the caller decide
         return False
-    return markdown.strip() == raw.strip()
+    # Normalise line endings on both sides: a CRLF/CR file echoed through a
+    # text-mode path must still be recognised as an echo.
+    def _norm(text: str) -> str:
+        return text.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+    return _norm(markdown) == _norm(raw)
 
 
 def _convert_text_with_charset(md, source: str, charset: str) -> str:
@@ -308,6 +314,39 @@ def _fetch_first_reachable(url: str, ips, timeout: float):
     raise last_exc
 
 
+# MIME types (besides ``text/*``) a fetched URL may carry and still be fed to
+# the HTML converter. A missing Content-Type header is accepted as before.
+_HTML_MIMES = frozenset({"application/xhtml+xml", "application/xml"})
+_CHARSET_PARAM_RE = re.compile(r"charset=", re.IGNORECASE)
+# ``<meta charset="gbk">`` or ``<meta http-equiv=... content="...; charset=gbk">``
+_META_CHARSET_RE = re.compile(
+    rb"""<meta\b[^>]*?\bcharset\s*=\s*["']?\s*([A-Za-z0-9_.:-]+)""", re.IGNORECASE
+)
+_META_SNIFF_BYTES = 4096
+
+
+def _sniff_meta_charset(data: bytes) -> str:
+    """Charset declared by an HTML ``<meta>`` tag in the first 4KB, or ``""``.
+
+    Used only when the Content-Type header carries no charset. A declared
+    name is accepted only if Python knows it as a *text* encoding, so a bogus
+    or binary codec (``base64``, ``zlib``...) degrades to the UTF-8 default.
+    """
+    import codecs
+
+    m = _META_CHARSET_RE.search(data[:_META_SNIFF_BYTES])
+    if not m:
+        return ""
+    try:
+        name = m.group(1).decode("ascii")
+        info = codecs.lookup(name)
+    except (LookupError, UnicodeDecodeError):
+        return ""
+    if not getattr(info, "_is_text_encoding", True):
+        return ""
+    return name
+
+
 def _fetch_safe_html(url: str, timeout: float = _FETCH_TIMEOUT) -> str:
     """Fetch a URL's content with full SSRF protection; return the raw HTML.
 
@@ -341,16 +380,24 @@ def _fetch_safe_html(url: str, timeout: float = _FETCH_TIMEOUT) -> str:
             continue
         if resp.status >= 400:
             raise ValueError(f"HTTP {resp.status}： {current}")
-        charset = _charset_from_ctype(resp.headers.get("Content-Type", ""))
+        ctype = resp.headers.get("Content-Type", "") or ""
+        data = resp.data
+        mime = ctype.split(";", 1)[0].strip().lower()
+        if mime and not (mime.startswith("text/") or mime in _HTML_MIMES):
+            raise ValueError(f"URL 返回的不是网页（Content-Type: {mime}），请下载后按本地文件转换")
+        if _CHARSET_PARAM_RE.search(ctype):
+            charset = _charset_from_ctype(ctype)  # header charset always wins
+        else:
+            charset = _sniff_meta_charset(data) or "utf-8"
         # ``errors="replace"`` only guards against UnicodeDecodeError, but a
         # server-declared codec that CPython doesn't know (e.g. a misspelled
         # or legacy ``charset=foobar``) raises ``LookupError`` at codec
         # lookup — before the decoder even runs.  Degrade to UTF-8 rather
         # than aborting the whole URL conversion.
         try:
-            return resp.data.decode(charset, errors="replace")
+            return data.decode(charset, errors="replace")
         except LookupError:
-            return resp.data.decode("utf-8", errors="replace")
+            return data.decode("utf-8", errors="replace")
     raise ValueError(f"重定向次数超过 {_MAX_REDIRECTS}")
 
 

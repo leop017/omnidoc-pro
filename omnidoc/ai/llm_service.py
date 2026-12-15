@@ -301,6 +301,21 @@ def _is_remote_or_inline(url: str) -> bool:
     return url.lower().startswith(("http://", "https://", "data:"))
 
 
+def _resolve_relative_image(url: str, source: str) -> str:
+    """Resolve a relative local image path against the source file's folder.
+
+    Only for *local* sources (the caller never uses it for URL sources).
+    Remote / inline / absolute refs, and relative refs with no matching file
+    next to the source, are returned unchanged (the previous behaviour).
+    """
+    if not url or not source or _is_remote_or_inline(url) or os.path.isabs(url):
+        return url
+    from pathlib import Path
+
+    candidate = Path(source).parent / url
+    return str(candidate) if candidate.is_file() else url
+
+
 def _apply_descriptions(markdown: str, descs: list[str]) -> str:
     """Append a caption after each *empty-alt* image reference, in order.
 
@@ -355,6 +370,10 @@ class LlmEnhancer(EnhancerInterface):
             allowed = [_is_remote_or_inline(url) for _, url in refs]
             if not any(allowed):
                 return result
+        else:
+            # A local document's relative image paths are relative to the
+            # document itself, not to the process's working directory.
+            refs = [(ref, _resolve_relative_image(url, result.source)) for ref, url in refs]
 
         client = build_client(llm)
         if client is None:

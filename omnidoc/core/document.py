@@ -149,7 +149,9 @@ def safe_download_stem(source: str) -> str:
     """Sanitized stem of a source path or URL (no extension/suffix).
 
     Non-ASCII characters are preserved; illegal filename characters are
-    replaced with ``_``. Returns ``safe`` (never empty).
+    replaced with ``_``. Returns ``safe`` (never empty). Stems longer than
+    200 UTF-8 bytes are shortened (see :func:`_cap_stem_bytes`) so the final
+    file name stays within the common 255-byte limit.
     """
     import os
     import re
@@ -163,7 +165,29 @@ def safe_download_stem(source: str) -> str:
             raw = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", raw)
     else:
         raw = os.path.splitext(os.path.basename(source.replace("\\", "/")))[0]
-    return re.sub(r"[^\w.-]+", "_", raw).strip("._-") or "untitled"
+    stem = re.sub(r"[^\w.-]+", "_", raw).strip("._-") or "untitled"
+    return _cap_stem_bytes(stem)
+
+
+# Most filesystems cap a single file name at 255 BYTES. Callers append at most
+# ``_N`` + ``.chunks.jsonl`` (well under 55 bytes) to the stem, so stems are
+# kept to 200 UTF-8 bytes. Over-long stems are cut on a character boundary to
+# 191 bytes and suffixed with ``-`` + 8 hex chars of the full stem's SHA-1, so
+# two long names sharing a prefix still map to distinct files. Stems within
+# the cap are returned unchanged.
+_STEM_MAX_BYTES = 200
+_STEM_CUT_BYTES = 191
+
+
+def _cap_stem_bytes(stem: str) -> str:
+    encoded = stem.encode("utf-8")
+    if len(encoded) <= _STEM_MAX_BYTES:
+        return stem
+    import hashlib
+
+    digest = hashlib.sha1(encoded).hexdigest()[:8]
+    head = encoded[:_STEM_CUT_BYTES].decode("utf-8", errors="ignore")
+    return f"{head}-{digest}"
 
 
 def safe_download_name(source: str, ext: str = "md") -> str:

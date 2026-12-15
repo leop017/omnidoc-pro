@@ -29,6 +29,11 @@ _PROVIDER_ENV = "OMNIDOC_LLM_PROVIDER"
 
 # ── shared helpers (importable without typer) ────────────────────
 
+def _resolve_provider(provider: str = "") -> str:
+    """Explicit provider, else env ``OMNIDOC_LLM_PROVIDER``, else ``"openai"``."""
+    return provider or os.environ.get(_PROVIDER_ENV, "") or "openai"
+
+
 def _resolve_llm(
     enabled: bool,
     base_url: str,
@@ -43,7 +48,7 @@ def _resolve_llm(
     """Merge CLI flags with env-var fallbacks into :class:`LlmSettings`."""
     return LlmSettings(
         enabled=enabled and not offline,
-        provider=provider or os.environ.get(_PROVIDER_ENV, "openai"),
+        provider=_resolve_provider(provider),
         base_url=base_url or os.environ.get(_BASE_URL_ENV, ""),
         api_key=api_key or os.environ.get(_API_KEY_ENV, ""),
         model=model or os.environ.get(_MODEL_ENV, ""),
@@ -169,7 +174,10 @@ if typer is not None:
         offline: bool = typer.Option(False, "--offline", help="离线模式：跳过 LLM 增强（网页抓取与音频转写仍会联网）"),
         llm: bool = typer.Option(False, "--llm", help="启用 LLM 图像描述"),
         llm_base_url: str = typer.Option("", "--llm-base-url", help="LLM Base URL（或 env OMNIDOC_LLM_BASE_URL）"),
-        llm_provider: str = typer.Option("openai", "--llm-provider", help="LLM 提供商 openai/ollama（或 env OMNIDOC_LLM_PROVIDER）"),
+        llm_provider: str = typer.Option(
+            "", "--llm-provider",
+            help="LLM 提供商 openai/ollama（或 env OMNIDOC_LLM_PROVIDER；都未设置时为 openai）",
+        ),
         llm_api_key: str = typer.Option("", "--llm-api-key", help="LLM API Key（或 env OMNIDOC_LLM_API_KEY）"),
         llm_model: str = typer.Option("", "--llm-model", help="LLM 模型名（或 env OMNIDOC_LLM_MODEL）"),
         llm_prompt: str = typer.Option("", "--llm-prompt", help="自定义图像描述 Prompt"),
@@ -243,7 +251,10 @@ if typer is not None:
 
     def cmd_test_llm(
         base_url: str = typer.Option("", "--base-url", help="LLM Base URL（或 env OMNIDOC_LLM_BASE_URL）"),
-        provider: str = typer.Option("openai", "--provider", help="LLM 提供商 openai/ollama（或 env OMNIDOC_LLM_PROVIDER）"),
+        provider: str = typer.Option(
+            "", "--provider",
+            help="LLM 提供商 openai/ollama（或 env OMNIDOC_LLM_PROVIDER；都未设置时为 openai）",
+        ),
         api_key: str = typer.Option("", "--api-key", help="LLM API Key（或 env OMNIDOC_LLM_API_KEY）"),
         model: str = typer.Option("", "--model", help="LLM 模型名（或 env OMNIDOC_LLM_MODEL）"),
         timeout: float = typer.Option(30.0, "--timeout", help="连接超时（秒）"),
@@ -252,7 +263,7 @@ if typer is not None:
         status = test_llm_connection(
             {
                 "enabled": True,
-                "provider": provider or os.environ.get(_PROVIDER_ENV, "openai"),
+                "provider": _resolve_provider(provider),
                 "base_url": base_url or os.environ.get(_BASE_URL_ENV, ""),
                 "api_key": api_key or os.environ.get(_API_KEY_ENV, ""),
                 "model": model or os.environ.get(_MODEL_ENV, ""),

@@ -6,6 +6,17 @@ reuses up to ``chunk_overlap`` characters of context. Boundary detection
 is heuristic: any of ``.``, ``!``, ``?``, ``。``, ``！``, ``？`` followed by
 whitespace or end-of-string. A single sentence longer than ``chunk_size``
 is hard-split into ``chunk_size - chunk_overlap``-character pieces.
+
+``chunk_size`` is a **target, not a hard cap**: emitted chunks can be
+longer. Two things cause it: (1) after a flush the re-anchored overlap
+context (up to ``chunk_overlap`` characters) is added to the next window
+without re-checking the limit, and (2) the size accounting counts the gap
+between two sentences as one character, while the chunk text is the exact
+source slice, so runs of spaces / newlines between sentences add more.
+For text whose sentences are separated by single spaces, chunks stay within
+``chunk_size + chunk_overlap`` characters (measured by randomized testing);
+with longer whitespace runs the overshoot is larger and not bounded by a
+fixed amount.
 """
 
 from __future__ import annotations
@@ -50,7 +61,10 @@ def _split_with_offsets(text: str) -> list[_Sentence]:
 
 
 class SentenceChunker(ChunkerInterface):
-    """Chunk on sentence boundaries while staying under ``chunk_size``.
+    """Chunk on sentence boundaries, aiming for ``chunk_size`` characters.
+
+    ``chunk_size`` is a target that chunks can exceed (see the module
+    docstring for when and by how much).
 
     Reads ``chunk_size`` / ``chunk_overlap`` from the pipeline ``config``
     dict (falling back to the defaults below when absent).

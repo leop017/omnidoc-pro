@@ -16,7 +16,7 @@ import gradio as gr
 
 from omnidoc.ai import test_llm_connection
 from omnidoc.core.config import ChunkingSettings, MarkItDownSettings, OmniDocConfig
-from omnidoc.core.document import safe_download_stem
+from omnidoc.core.document import ConversionStatus, safe_download_stem
 
 
 def _theme_kwargs() -> dict[str, Any]:
@@ -69,6 +69,16 @@ def _cleanup_stale_tempdirs(max_age_hours: int = 24) -> int:
         except OSError:
             continue
     return removed
+
+
+_LLM_PROVIDERS = ("openai", "ollama")
+
+
+def _default_llm_provider() -> str:
+    """Initial Provider radio value: env ``OMNIDOC_LLM_PROVIDER`` when it is
+    one of the radio choices, else ``"openai"`` (same default as the CLI)."""
+    env = os.environ.get("OMNIDOC_LLM_PROVIDER", "")
+    return env if env in _LLM_PROVIDERS else "openai"
 
 
 def _on_test_llm(base_url: str, api_key: str, model: str, provider: str = "") -> str:
@@ -192,9 +202,18 @@ def _write_downloads(results, out_dir: str, used: set[str]) -> list[str]:
     """Collect download paths: engine-written files are reused as-is; results
     without them (MarkItDown / URL fetch) get one UTF-8 Markdown file each.
     Engine-written names are registered in ``used`` so later writers avoid
-    colliding with them."""
+    colliding with them.
+
+    ERROR results are not offered for download: their ``markdown`` is the
+    failed engine's placeholder (or raw input echo), not converted content.
+    DEGRADED results — including ``rag_failed`` ones, whose Markdown is still
+    valid — keep their downloads."""
     paths: list[str] = []
     for r in results:
+        if r.status == ConversionStatus.ERROR:
+            for p in r.output_paths:
+                used.add(os.path.basename(p))
+            continue
         if r.output_paths:
             for p in r.output_paths:
                 used.add(os.path.basename(p))
@@ -218,7 +237,9 @@ def _write_chunks(results, out_dir: str, used: set[str]) -> list[str]:
 
     paths: list[str] = []
     for r in results:
-        if not r.chunks:
+        # The pipeline never chunks ERROR results; guard anyway so a failed
+        # result can never surface as a download.
+        if not r.chunks or r.status == ConversionStatus.ERROR:
             continue
         target = os.path.join(out_dir, _unique_download_name(r.source, "chunks.jsonl", used))
         export_chunks_jsonl(r, target)
@@ -372,10 +393,14 @@ def build_app() -> gr.Blocks:
                     llm_api_key = gr.Textbox(placeholder="sk-...", label="API Key", type="password")
                     llm_model = gr.Textbox(placeholder="gpt-4o", label="模型")
                     llm_prompt = gr.Textbox(placeholder="请描述这张图片", label="自定义 Prompt（可选）")
-                    # LLM provider selector (openai/ollama). Defaults to openai;
-                    # mirror of CLI `--llm-provider`. Lets the test-ahead probe
-                    # apply the same provider-aware api_key gating as CLI.
-                    llm_provider = gr.Radio(["openai", "ollama"], value="openai", label="Provider")
+                    # LLM provider selector (openai/ollama). Defaults to env
+                    # OMNIDOC_LLM_PROVIDER (else openai), resolved when the app
+                    # is built; mirror of CLI `--llm-provider`. Lets the
+                    # test-ahead probe apply the same provider-aware api_key
+                    # gating as CLI.
+                    llm_provider = gr.Radio(
+                        list(_LLM_PROVIDERS), value=_default_llm_provider(), label="Provider"
+                    )
                     pdf_vision = gr.Checkbox(
                         False,
                         label="扫描版 PDF：用视觉模型转写没有文字层的页",

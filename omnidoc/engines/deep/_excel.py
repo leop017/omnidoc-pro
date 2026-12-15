@@ -45,6 +45,10 @@ class ExcelBuilder:
     def load_sheets(
         self, input_path: str, sheets: Optional[list[str]] = None
     ) -> dict[str, pd.DataFrame]:
+        # ``dtype=object`` keeps each cell's own Python value. With
+        # ``header=None`` there is no text header row to force a column to
+        # ``object``, so pandas would otherwise promote an int column holding
+        # a blank (or a float) to float64 and render ``1`` as ``1.0``.
         ext = Path(input_path).suffix.lower()
         engine = "xlrd" if ext == ".xls" else "openpyxl"
         if ext == ".xls":
@@ -57,11 +61,13 @@ class ExcelBuilder:
             existing = [sn for sn in sheets if sn in all_names]
             if not existing:
                 return {}
-            all_sheets = pd.read_excel(input_path, sheet_name=existing, engine=engine, header=None)
+            all_sheets = pd.read_excel(
+                input_path, sheet_name=existing, engine=engine, header=None, dtype=object
+            )
             if not isinstance(all_sheets, dict):
                 all_sheets = {existing[0]: all_sheets}
             return all_sheets
-        return pd.read_excel(input_path, sheet_name=None, engine=engine, header=None)
+        return pd.read_excel(input_path, sheet_name=None, engine=engine, header=None, dtype=object)
 
     @staticmethod
     def _get_all_sheet_names(input_path: str, ext: str) -> list[str]:
@@ -296,8 +302,9 @@ class ExcelBuilder:
             if not isinstance(cell, Tag):
                 continue
             current = cell.get_text()
-            unescaped = current.replace(chr(92) + chr(110), chr(10))
-            escaped = escape_md_cell(unescaped)
+            # Only real newlines become <br>: a literal backslash-n in the
+            # cell text (e.g. a path like ``C:\\new``) is data, not a break.
+            escaped = escape_md_cell(current)
             if escaped != current:
                 cell.string = escaped
         return str(soup)
