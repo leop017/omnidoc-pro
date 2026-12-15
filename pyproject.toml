@@ -44,8 +44,8 @@ dependencies = [
 
 [project.optional-dependencies]
 # MarkItDown engine (breadth: PDF/PPT/images/audio/URL).
-markitdown = ["markitdown>=0.1.7"]
-markitdown-all = ["markitdown[all]>=0.1.7"]
+markitdown = ["markitdown>=0.1.10"]
+markitdown-all = ["markitdown[all]>=0.1.10"]
 # LLM image-description / metadata enrichment (OpenAI- or Ollama-compatible).
 llm = ["openai>=1.0.0"]
 # Token-based chunking (chunking.strategy = "token").

@@ -200,6 +200,14 @@ for chunk in result.chunks:
 | 广度 | EPUB `.epub` | MarkItDownEngine |
 | 广度 | 文本 `.txt` `.md` | MarkItDownEngine |
 
+**资源上限（MarkItDown ≥ 0.1.10）**：广度引擎默认启用 MarkItDown 自带的 PDF 和压缩包资源上限，包括 PDF 不超过 128 MB、单个压缩成员不超过 32 MB、解压总量不超过 128 MB、压缩比不超过 100。超出上限时，转换以中文错误结束，不会回退到其他引擎。处理可信的大文件时，可以在配置里调高上限：
+
+```python
+cfg = OmniDocConfig()
+cfg.markitdown.pdf_limits = {"max_input_bytes": 512 * 1024 * 1024}
+cfg.markitdown.archive_limits = {"max_compression_ratio": 1000}
+```
+
 ## 🗂 项目结构
 
 ```
