@@ -2,7 +2,7 @@
 
 **一站式本地文档预处理工作台，为 RAG（检索增强生成）而设计。**
 
-将 Word / Excel / PDF / PPT / 图片 / 音频 / HTML / CSV / 网页 等 20+ 格式统一转换为 RAG 友好的 Markdown 或分块（chunks），支持可选 LLM 图像描述增强。默认完全本地运行；只有你主动转换网页 URL，或启用 LLM 增强并配置远程 API 时才会联网（指向本地 Ollama 则仍不出本机）。
+将 Word / Excel / PDF / PPT / 图片 / 音频 / HTML / CSV / 网页 等 20+ 格式统一转换为 RAG 友好的 Markdown 或分块（chunks），支持可选 LLM 图像描述增强。默认在本地运行，只有三种情况会联网：转换网页 URL；转换音频（上传到 Google 语音识别）；启用 LLM 增强并配置远程 API（指向本地 Ollama 则不出本机）。
 
 > **MarkItDown 是格式转换器，OmniDoc Pro 是 RAG 管道。** 它复用了 MarkItDown 的格式覆盖，在此基础上增加三级优雅降级（深度 → 广度 → LLM）、结构化分块（带元数据与偏移量）、内置 LLM 图像增强、SSRF 防护。如果你只需要"PDF 转 Markdown"，直接用 MarkItDown；如果你需要生产级 RAG 预处理管道，用 OmniDoc Pro。
 
@@ -26,7 +26,7 @@
 | **广度覆盖** | PDF / PPT / 图片 / 音频 / HTML / CSV / EPUB / 网页 URL 等 15+ 格式（MarkItDown 引擎） |
 | **优雅降级** | 深度引擎失败自动降级到广度引擎，单个文件出错不中断整批处理 |
 | **RAG 分块** | 内置 4 种分块策略（固定大小 / 句子 / Markdown 结构 / 按 token），输出带元数据 |
-| **LLM 增强** | 可选 OpenAI / Ollama 图像描述，`asyncio.Semaphore` 限流，离线模式下自动跳过（离线模式只关闭 LLM，网页抓取与音频转写仍会联网） |
+| **LLM 增强** | 可选 OpenAI / Ollama 图像描述，`asyncio.Semaphore` 限流，`--offline` 时跳过（只关闭 LLM，网页抓取与音频转写仍会联网） |
 | **扫描版 PDF** | 可选：用视觉模型逐字转写没有文字层的 PDF 页，混合 PDF 只补扫描页（默认关闭，需 `[vision]`） |
 | **SSRF 防护** | URL 抓取自动拒绝内网 / 回环 / 保留 IP，防止服务器端请求伪造 |
 | **UI 解耦** | 核心层零 UI 依赖；Gradio WebUI 和 Typer CLI 只是薄壳 |
@@ -119,6 +119,9 @@ omnidoc convert scanned.pdf --llm --pdf-vision --llm-base-url http://localhost:1
 
 # JSON 输出（适合 RAG 管线集成）
 omnidoc convert data.xlsx --json
+
+# 离线模式：不调用任何 LLM（网页抓取与音频转写仍会联网）
+omnidoc convert slides.pptx --offline
 ```
 
 ### WebUI 使用
@@ -194,18 +197,27 @@ for chunk in result.chunks:
 | 广度 | PPT `.ppt` `.pptx` | MarkItDownEngine |
 | 广度 | 图片 `.png` `.jpg` `.jpeg` `.webp` `.gif` | MarkItDownEngine |
 | 广度 | 音频 `.mp3` `.wav` `.m4a` | MarkItDownEngine（需 `[markitdown-all]`；mp3 / m4a 另需 ffmpeg。转写会把音频上传到 Google 语音识别服务，默认按英语识别） |
-| 广度 | 网页 `http(s)://...` | MarkItDownEngine（+ SSRF 防护） |
+| 广度 | 网页 `http(s)://...` | MarkItDownEngine（SSRF 防护；页面解压后超过 100 MB 即停止抓取） |
 | 广度 | HTML `.html` `.htm` | MarkItDownEngine |
 | 广度 | CSV `.csv` | MarkItDownEngine |
 | 广度 | EPUB `.epub` | MarkItDownEngine |
 | 广度 | 文本 `.txt` `.md` | MarkItDownEngine |
 
-**资源上限（MarkItDown ≥ 0.1.10）**：广度引擎默认启用 MarkItDown 自带的 PDF 和压缩包资源上限，包括 PDF 不超过 128 MB、单个压缩成员不超过 32 MB、解压总量不超过 128 MB、压缩比不超过 100。超出上限时，转换以中文错误结束，不会回退到其他引擎。处理可信的大文件时，可以在配置里调高上限：
+**资源上限（MarkItDown ≥ 0.1.10）**：广度引擎沿用 MarkItDown 自带的默认上限，用来挡住超大文件和压缩炸弹。
+
+| 类别 | 默认上限 | 配置项 |
+|------|----------|--------|
+| PDF | 输入 128 MB；单页 10 万字符；全文 200 万字符 | `markitdown.pdf_limits` |
+| 压缩包（`.zip`，以及经 MarkItDown 处理的 `.docx` / `.epub`） | 单成员 32 MB；解压总量 128 MB；最多 10000 项；嵌套 16 层；压缩比 100 倍 | `markitdown.archive_limits` |
+
+超出上限时，转换以中文错误结束，说明超了哪一项，不会再交给其他引擎。确认文件可信后，可以只调高需要的那一项，其余保持默认（键名与 MarkItDown 的 `PdfLimits` / `ArchiveLimits` 字段一致）：
 
 ```python
 cfg = OmniDocConfig()
-cfg.markitdown.pdf_limits = {"max_input_bytes": 512 * 1024 * 1024}
-cfg.markitdown.archive_limits = {"max_compression_ratio": 1000}
+cfg.markitdown.pdf_limits = {"max_input_bytes": 512 * 1024 * 1024}   # PDF 放宽到 512 MB
+cfg.markitdown.archive_limits = {"max_compression_ratio": 1000}       # 压缩比放宽到 1000 倍
+print(cfg.markitdown.validate_issues())  # [] 表示配置合法；键名或取值有误时返回中文说明
+result = get_controller().convert("big.pdf", cfg)
 ```
 
 ## 🗂 项目结构
