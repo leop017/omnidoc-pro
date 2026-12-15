@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import io
 import ipaddress
+import re
 import socket
 import time
 from typing import Any
@@ -53,7 +54,7 @@ _EXTRA_PRIVATE_NETS = (
 # Binary formats whose MarkItDown "plain-text fallback" output is always
 # garbage: when every real converter fails, MarkItDown 0.1.x echoes the raw
 # file bytes decoded as text instead of raising.
-_BINARY_ECHO_EXTS = {".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip"}
+_BINARY_ECHO_EXTS = {".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip", ".pdf"}
 # Local text formats an explicit ``markitdown.charset`` applies to. Other
 # files never get it: MarkItDown's plain-text converter accepts *any* stream
 # that carries a charset, so a PDF/Office file whose real converter fails
@@ -82,7 +83,12 @@ def _is_plain_text_echo(source: str, markdown: str) -> bool:
         raw = Path(source).read_bytes().decode("utf-8", errors="replace")
     except Exception:  # noqa: BLE001 - unreadable source: let the caller decide
         return False
-    return markdown.strip() == raw.strip()
+    # Normalise line endings on both sides: a CRLF/CR file echoed through a
+    # text-mode path must still be recognised as an echo.
+    def _norm(text: str) -> str:
+        return text.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+    return _norm(markdown) == _norm(raw)
 
 
 def _convert_text_with_charset(md, source: str, charset: str) -> str:
@@ -199,18 +205,23 @@ def _charset_from_ctype(content_type: str) -> str:
     ``charset=`` parameter ourselves and fall back to UTF-8, which covers
     the overwhelming majority of web pages.
     """
-    import re
-
     # RFC 2616 §4.1.2 allows the charset-value as a quoted-string, so
     # ``charset="gbk"`` / ``charset='utf-8'`` must be honoured too; only
     # the bare form was parsed before, which silently fell back to UTF-8
     # and produced garbled text for e.g. GBK pages whose server quoted
     # the value.  The regex now tolerates arbitrary whitespace after
     # ``=`` and an optional single/double quote on either side.
-    m = re.search(r'charset=\s*["\']?([\w-]+)["\']?', content_type, re.IGNORECASE)
-    if m:
-        return m.group(1)
-    return "utf-8"
+    return _ctype_charset_label(content_type) or "utf-8"
+
+
+# RFC 2616 §4.1.2 charset-value, bare or quoted (see ``_charset_from_ctype``).
+_CTYPE_CHARSET_RE = re.compile(r'charset=\s*["\']?([\w-]+)["\']?', re.IGNORECASE)
+
+
+def _ctype_charset_label(content_type: str) -> str:
+    """The ``charset=`` label of a Content-Type value, or ``""`` if absent/empty."""
+    m = _CTYPE_CHARSET_RE.search(content_type)
+    return m.group(1) if m else ""
 
 
 def _fetch_via_ip(url: str, ip: str, timeout: float):
@@ -308,6 +319,161 @@ def _fetch_first_reachable(url: str, ips, timeout: float):
     raise last_exc
 
 
+# MIME types (besides ``text/*``) a fetched URL may carry and still be fed to
+# the HTML converter. A missing Content-Type header is accepted as before.
+_HTML_MIMES = frozenset({"application/xhtml+xml", "application/xml"})
+# ``<meta charset="gbk">`` or ``<meta http-equiv=... content="...; charset=gbk">``
+_META_CHARSET_RE = re.compile(
+    rb"""<meta\b[^>]*?\bcharset\s*=\s*["']?\s*([A-Za-z0-9_.:-]+)""", re.IGNORECASE
+)
+_META_SNIFF_BYTES = 4096
+
+
+def _sniff_meta_label(data: bytes) -> str:
+    """Raw charset label of the first HTML ``<meta>`` in the first 4KB, or ``""``."""
+    m = _META_CHARSET_RE.search(data[:_META_SNIFF_BYTES])
+    if not m:
+        return ""
+    try:
+        return m.group(1).decode("ascii")
+    except UnicodeDecodeError:
+        return ""
+
+
+def _sniff_meta_charset(data: bytes) -> str:
+    """Charset declared by an HTML ``<meta>`` tag in the first 4KB, or ``""``.
+
+    Used only when the Content-Type header carries no charset. A declared
+    name is accepted only if Python knows it as a *text* encoding, so a bogus
+    or binary codec (``base64``, ``zlib``...) degrades to the UTF-8 default.
+    """
+    import codecs
+
+    name = _sniff_meta_label(data)
+    if not name:
+        return ""
+    try:
+        info = codecs.lookup(name)
+    except LookupError:
+        return ""
+    if not getattr(info, "_is_text_encoding", True):
+        return ""
+    return name
+
+
+# Legacy labels decoded the way browsers do (WHATWG Encoding Standard): the
+# GB2312/GBK family is decoded as GB18030 (a strict superset, so GBK-only
+# characters such as 镕 埇 喆 on a page labelled gb2312 are not lost), EUC-KR
+# as windows-949 (cp949), Shift_JIS as windows-31J (cp932) and ISO-8859-1 /
+# ASCII as windows-1252. Keys are raw labels Python does not know plus the
+# canonical Python codec names of the known ones (``codecs.lookup(...).name``),
+# so every Python alias of them is covered.
+_WEB_CHARSET_ALIASES = {
+    # labels Python's codec registry does not know
+    "x-gbk": "gb18030",
+    "gb_2312": "gb18030",
+    "gb_2312-80": "gb18030",
+    "csgb2312": "gb18030",
+    "iso-ir-58": "gb18030",
+    "csiso58gb231280": "gb18030",
+    "windows-949": "cp949",
+    "csksc56011987": "cp949",
+    "iso-ir-149": "cp949",
+    "ksc_5601": "cp949",
+    "ks_c_5601-1989": "cp949",
+    "windows-31j": "cp932",
+    "x-sjis": "cp932",
+    # canonical Python names (gb2312, chinese, euc-cn, gbk, cp936, ...)
+    "gb2312": "gb18030",
+    "gbk": "gb18030",
+    # canonical Python names (euc-kr, euc_kr, ks_c_5601-1987, korean, ...)
+    "euc_kr": "cp949",
+    # canonical Python names (shift_jis, shift-jis, sjis, csshiftjis, ...)
+    "shift_jis": "cp932",
+    # canonical Python names (iso-8859-1, latin1, l1, us-ascii, ascii, ...)
+    "iso8859-1": "cp1252",
+    "ascii": "cp1252",
+}
+_UTF16_CODECS = frozenset({"utf-16", "utf-16-le", "utf-16-be"})
+_UTF32_CODECS = frozenset({"utf-32", "utf-32-le", "utf-32-be"})
+# Text codecs Python knows that are not page encodings: ``undefined`` always
+# raises and ``idna`` / ``punycode`` raise with ``errors="replace"``. Such a
+# label counts as unknown, like one ``codecs.lookup`` rejects.
+_WEB_INVALID_CODECS = frozenset({"undefined", "idna", "punycode"})
+# WHATWG windows-1252: the five bytes cp1252 leaves undefined (0x81 0x8D 0x8F
+# 0x90 0x9D) map to the same-numbered C1 code points, exactly as ISO-8859-1
+# decoded them, instead of becoming U+FFFD.
+_WINDOWS_1252_TABLE = "".join(
+    bytes([i]).decode("cp1252", errors="ignore") or chr(i) for i in range(256)
+)
+
+
+def _web_charset(label: str, *, from_meta: bool) -> str:
+    """Python codec to decode a page declared as ``label``, or ``""``.
+
+    ``""`` means the label is empty, unknown, or not a text encoding, so the
+    caller falls through to the next source (meta sniff, then UTF-8). A
+    ``<meta>``-declared UTF-16 / UTF-32 label means UTF-8 (WHATWG: the page
+    could not have been parsed as ASCII to find that tag if it really were
+    UTF-16 / UTF-32); such a label from the HTTP header is honoured.
+    """
+    import codecs
+
+    label = label.strip().lower()
+    if not label:
+        return ""
+    if label in _WEB_CHARSET_ALIASES:
+        return _WEB_CHARSET_ALIASES[label]
+    try:
+        info = codecs.lookup(label)
+    except LookupError:
+        return ""
+    if not getattr(info, "_is_text_encoding", True):
+        return ""
+    name = info.name
+    if name in _WEB_INVALID_CODECS:
+        return ""
+    if from_meta and (name in _UTF16_CODECS or name in _UTF32_CODECS):
+        return "utf-8"
+    return _WEB_CHARSET_ALIASES.get(name, name)
+
+
+def _decode_web(data: bytes, ctype: str) -> str:
+    """Decode a fetched page: BOM, then header charset, then ``<meta>``, then UTF-8.
+
+    A UTF-8 / UTF-16 / UTF-32 byte-order mark wins over any declared charset
+    and is stripped (WHATWG BOM sniffing, plus UTF-32 as 0.3.15 decoded it).
+    Undecodable bytes become U+FFFD.
+    """
+    import codecs
+
+    if data.startswith(codecs.BOM_UTF8):
+        return data[3:].decode("utf-8", errors="replace")
+    # UTF-32 LE's BOM (FF FE 00 00) starts with UTF-16 LE's, so check it first.
+    if data.startswith(codecs.BOM_UTF32_LE):
+        return data[4:].decode("utf-32-le", errors="replace")
+    if data.startswith(codecs.BOM_UTF32_BE):
+        return data[4:].decode("utf-32-be", errors="replace")
+    if data.startswith(codecs.BOM_UTF16_LE):
+        return data[2:].decode("utf-16-le", errors="replace")
+    if data.startswith(codecs.BOM_UTF16_BE):
+        return data[2:].decode("utf-16-be", errors="replace")
+    # header charset wins over <meta>; an empty / unknown / non-text header
+    # charset counts as absent so the <meta> sniff still runs.
+    charset = _web_charset(_ctype_charset_label(ctype), from_meta=False)
+    if not charset:
+        charset = _web_charset(_sniff_meta_label(data), from_meta=True) or "utf-8"
+    if charset == "cp1252":
+        return codecs.charmap_decode(data, "replace", _WINDOWS_1252_TABLE)[0]
+    # Every name returned by ``_web_charset`` passed ``codecs.lookup``; the
+    # guard only keeps the old "never abort on a codec name" contract, also
+    # for a codec that rejects ``errors="replace"`` (UnicodeError).
+    try:
+        return data.decode(charset, errors="replace")
+    except (LookupError, UnicodeError):
+        return data.decode("utf-8", errors="replace")
+
+
 def _fetch_safe_html(url: str, timeout: float = _FETCH_TIMEOUT) -> str:
     """Fetch a URL's content with full SSRF protection; return the raw HTML.
 
@@ -341,16 +507,15 @@ def _fetch_safe_html(url: str, timeout: float = _FETCH_TIMEOUT) -> str:
             continue
         if resp.status >= 400:
             raise ValueError(f"HTTP {resp.status}： {current}")
-        charset = _charset_from_ctype(resp.headers.get("Content-Type", ""))
-        # ``errors="replace"`` only guards against UnicodeDecodeError, but a
-        # server-declared codec that CPython doesn't know (e.g. a misspelled
-        # or legacy ``charset=foobar``) raises ``LookupError`` at codec
-        # lookup — before the decoder even runs.  Degrade to UTF-8 rather
-        # than aborting the whole URL conversion.
-        try:
-            return resp.data.decode(charset, errors="replace")
-        except LookupError:
-            return resp.data.decode("utf-8", errors="replace")
+        ctype = resp.headers.get("Content-Type", "") or ""
+        data = resp.data
+        mime = ctype.split(";", 1)[0].strip().lower()
+        if mime and not (mime.startswith("text/") or mime in _HTML_MIMES):
+            raise ValueError(f"URL 返回的不是网页（Content-Type: {mime}），请下载后按本地文件转换")
+        # BOM > header charset > <meta charset> > UTF-8, with browser
+        # (WHATWG) label handling; a misspelled / unknown / binary codec
+        # name never aborts the conversion (see ``_decode_web``).
+        return _decode_web(data, ctype)
     raise ValueError(f"重定向次数超过 {_MAX_REDIRECTS}")
 
 

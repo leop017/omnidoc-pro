@@ -104,12 +104,31 @@ class ProcessingPipeline:
         chunking = config.get("chunking") or {}
         if not chunking.get("enabled"):
             return
+        strategy = chunking.get("strategy", "fixed")
+        # The existing chunks slice the pre-enrichment text. Drop them before
+        # re-chunking so a failed / empty re-chunk never leaves chunks that do
+        # not match the final markdown (stale chunks reported as OK).
+        result.chunks = []
         try:
-            strategy = chunking.get("strategy", "fixed")
             chunker: ChunkerInterface = self.chunker_factory(strategy)
-            result.chunks = chunker.chunk(result.document, dict(chunking))
+            result.chunks = chunker.chunk(result.document, dict(chunking)) or []
         except Exception as e:  # noqa: BLE001 - degrade, never abort the batch
-            result.add_warning(f"re-chunk after LLM enhance failed: {e}")
+            result.add_warning(f"re-chunk after LLM enhance ({strategy}) failed: {e}")
+            self._mark_rag_failed(result)
+            return
+        if not result.chunks and (result.document.text or "").strip():
+            result.add_warning(
+                f"re-chunk after LLM enhance ({strategy}) produced 0 chunks "
+                f"for a non-empty document"
+            )
+            self._mark_rag_failed(result)
+
+    @staticmethod
+    def _mark_rag_failed(result: DocumentResult) -> None:
+        """Same convention as :meth:`_chunk`: no RAG chunks → DEGRADED + flag."""
+        if result.status == ConversionStatus.OK:
+            result.status = ConversionStatus.DEGRADED
+        result.rag_failed = True
 
     # ── individual stages ──────────────────────────────────────
 

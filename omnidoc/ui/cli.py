@@ -29,6 +29,33 @@ _PROVIDER_ENV = "OMNIDOC_LLM_PROVIDER"
 
 # ── shared helpers (importable without typer) ────────────────────
 
+_LLM_PROVIDERS = ("openai", "ollama")
+
+
+def _resolve_provider(provider: str = "") -> str:
+    """Explicit provider, else env ``OMNIDOC_LLM_PROVIDER``, else ``"openai"``.
+
+    Both sources are normalised with ``.strip().lower()`` so ``Ollama`` /
+    ``"ollama "`` mean ``ollama``; the value is not validated here (see
+    :func:`_provider_issue`).
+    """
+    return (
+        (provider or "").strip().lower()
+        or os.environ.get(_PROVIDER_ENV, "").strip().lower()
+        or "openai"
+    )
+
+
+def _provider_issue(resolved: str) -> str | None:
+    """Error message when a resolved provider is unsupported, else None."""
+    if resolved in _LLM_PROVIDERS:
+        return None
+    return (
+        f"不支持的 LLM 提供商：{resolved}（可选 {'/'.join(_LLM_PROVIDERS)}；"
+        f"来自 --llm-provider/--provider 或 env {_PROVIDER_ENV}）"
+    )
+
+
 def _resolve_llm(
     enabled: bool,
     base_url: str,
@@ -43,7 +70,7 @@ def _resolve_llm(
     """Merge CLI flags with env-var fallbacks into :class:`LlmSettings`."""
     return LlmSettings(
         enabled=enabled and not offline,
-        provider=provider or os.environ.get(_PROVIDER_ENV, "openai"),
+        provider=_resolve_provider(provider),
         base_url=base_url or os.environ.get(_BASE_URL_ENV, ""),
         api_key=api_key or os.environ.get(_API_KEY_ENV, ""),
         model=model or os.environ.get(_MODEL_ENV, ""),
@@ -122,6 +149,15 @@ def _unique_cli_name(stem: str, ext: str, used: set[str]) -> str:
     return unique
 
 
+def _folder_result(source: str):
+    """ERROR result for a source that is a folder (folders are not supported)."""
+    from omnidoc.core.document import ConversionStatus, DocumentResult
+
+    result = DocumentResult(source=source, status=ConversionStatus.ERROR)
+    result.add_error(f"{source} 是文件夹，暂不支持，请拖入文件")
+    return result
+
+
 def _render(result, show_chunks: bool) -> str:
     """Human-readable rendering of a single :class:`DocumentResult`."""
     title = f"━━━ {result.source} "
@@ -169,7 +205,10 @@ if typer is not None:
         offline: bool = typer.Option(False, "--offline", help="离线模式：跳过 LLM 增强（网页抓取与音频转写仍会联网）"),
         llm: bool = typer.Option(False, "--llm", help="启用 LLM 图像描述"),
         llm_base_url: str = typer.Option("", "--llm-base-url", help="LLM Base URL（或 env OMNIDOC_LLM_BASE_URL）"),
-        llm_provider: str = typer.Option("openai", "--llm-provider", help="LLM 提供商 openai/ollama（或 env OMNIDOC_LLM_PROVIDER）"),
+        llm_provider: str = typer.Option(
+            "", "--llm-provider",
+            help="LLM 提供商 openai/ollama（或 env OMNIDOC_LLM_PROVIDER；都未设置时为 openai）",
+        ),
         llm_api_key: str = typer.Option("", "--llm-api-key", help="LLM API Key（或 env OMNIDOC_LLM_API_KEY）"),
         llm_model: str = typer.Option("", "--llm-model", help="LLM 模型名（或 env OMNIDOC_LLM_MODEL）"),
         llm_prompt: str = typer.Option("", "--llm-prompt", help="自定义图像描述 Prompt"),
@@ -201,6 +240,12 @@ if typer is not None:
         if pdf_vision and not llm and not offline:
             typer.echo("❌ --pdf-vision 需要同时启用 --llm 并配置模型")
             raise typer.Exit(code=2)
+        # Only validate the provider when LLM enrichment is actually on, so a
+        # stray OMNIDOC_LLM_PROVIDER never breaks a plain convert.
+        provider_issue = _provider_issue(cfg.llm.provider) if cfg.llm.enabled else None
+        if provider_issue:
+            typer.echo(f"❌ {provider_issue}")
+            raise typer.Exit(code=2)
         issues = cfg.chunking.validate_issues()
         if issues:
             typer.echo(f"❌ 分块参数校验失败：{'；'.join(issues)}")
@@ -212,7 +257,13 @@ if typer is not None:
         if output_dir:
             cfg.output_dir = output_dir
             os.makedirs(output_dir, exist_ok=True)
-        results = get_controller().convert_batch(list(sources), cfg)
+        # A folder (e.g. dropped on the exe) is not converted: it gets its own
+        # error result, like a missing file, and counts as failed. Order kept.
+        dirs = [os.path.isdir(s) for s in sources]
+        converted = iter(
+            get_controller().convert_batch([s for s, d in zip(sources, dirs) if not d], cfg)
+        )
+        results = [_folder_result(s) if d else next(converted) for s, d in zip(sources, dirs)]
         if export_chunks:
             from omnidoc.core.document import export_chunks_jsonl, safe_download_stem
 
@@ -243,16 +294,24 @@ if typer is not None:
 
     def cmd_test_llm(
         base_url: str = typer.Option("", "--base-url", help="LLM Base URL（或 env OMNIDOC_LLM_BASE_URL）"),
-        provider: str = typer.Option("openai", "--provider", help="LLM 提供商 openai/ollama（或 env OMNIDOC_LLM_PROVIDER）"),
+        provider: str = typer.Option(
+            "", "--provider",
+            help="LLM 提供商 openai/ollama（或 env OMNIDOC_LLM_PROVIDER；都未设置时为 openai）",
+        ),
         api_key: str = typer.Option("", "--api-key", help="LLM API Key（或 env OMNIDOC_LLM_API_KEY）"),
         model: str = typer.Option("", "--model", help="LLM 模型名（或 env OMNIDOC_LLM_MODEL）"),
         timeout: float = typer.Option(30.0, "--timeout", help="连接超时（秒）"),
     ) -> None:
         """探测 LLM 端点连通性（最小 chat 请求），打印结果。"""
+        resolved_provider = _resolve_provider(provider)
+        provider_issue = _provider_issue(resolved_provider)
+        if provider_issue:
+            typer.echo(f"❌ {provider_issue}")
+            raise typer.Exit(code=2)
         status = test_llm_connection(
             {
                 "enabled": True,
-                "provider": provider or os.environ.get(_PROVIDER_ENV, "openai"),
+                "provider": resolved_provider,
                 "base_url": base_url or os.environ.get(_BASE_URL_ENV, ""),
                 "api_key": api_key or os.environ.get(_API_KEY_ENV, ""),
                 "model": model or os.environ.get(_MODEL_ENV, ""),
@@ -289,6 +348,42 @@ else:
     app = None  # type: ignore[assignment]
 
 
+_SUBCOMMANDS = ("convert", "test-llm", "webui")
+
+
+def _inject_convert(argv: list[str]) -> bool:
+    """Drag-and-drop support: ``omnidoc <existing path> ...`` → ``omnidoc convert ...``.
+
+    ``argv`` is ``sys.argv`` and is edited in place. A known subcommand or an
+    option (``-...``) is never rewritten, even when a file of that name exists;
+    only an existing path as the first argument is. Only files are converted:
+    ``convert`` reports a folder as an unsupported, failed item. Returns True
+    when ``convert`` was inserted.
+    """
+    if len(argv) < 2:
+        return False
+    first = argv[1]
+    if first in _SUBCOMMANDS or first.startswith("-"):
+        return False
+    if not os.path.exists(first):
+        return False
+    argv.insert(1, "convert")
+    return True
+
+
+def _should_pause(inserted: bool, no_args: bool) -> bool:
+    """Keep the console open for a frozen Windows exe started by double-click
+    (no args) or by dropping files on it — never for a normal Python install."""
+    return bool(getattr(sys, "frozen", False)) and sys.platform == "win32" and (inserted or no_args)
+
+
+def _pause_before_exit() -> None:
+    try:
+        input("按回车键退出…")
+    except (EOFError, KeyboardInterrupt, OSError, RuntimeError):
+        pass
+
+
 def main() -> None:
     """Console-script entry point (``omnidoc`` → ``omnidoc.ui.cli:main``)."""
     for _stream in (sys.stdout, sys.stderr):
@@ -299,7 +394,14 @@ def main() -> None:
     if app is None:
         print("未检测到 Typer。请安装 CLI 依赖：pip install 'omnidoc-pro[cli]'")
         raise SystemExit(1)
-    app()
+    no_args = len(sys.argv) < 2
+    inserted = _inject_convert(sys.argv)
+    pause = _should_pause(inserted, no_args)
+    try:
+        app()
+    finally:
+        if pause:
+            _pause_before_exit()
 
 
 if __name__ == "__main__":

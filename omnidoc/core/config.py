@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class LlmSettings(BaseModel):
@@ -92,9 +92,14 @@ class MarkItDownSettings(BaseModel):
         import codecs
 
         try:
-            codecs.lookup(name)
+            info = codecs.lookup(name)
         except LookupError:
             return f"未知的文本编码：{name}"
+        # bytes-to-bytes / str-to-str codecs (base64, hex, zlib, rot13, ...)
+        # are registered with ``_is_text_encoding=False`` and cannot decode a
+        # text file; reject them before the run instead of failing per file.
+        if not getattr(info, "_is_text_encoding", True):
+            return f"不是文本编码：{name}"
         return None
 
     def validate_issues(self) -> list[str]:
@@ -118,6 +123,30 @@ class MarkItDownSettings(BaseModel):
         return issues
 
 
+# Strategy names accepted by ``omnidoc.processors.chunkers.get_chunker``
+# (case-insensitive, aliases included), mapped to their canonical name.
+_CHUNK_STRATEGY_ALIASES = {
+    "fixed": "fixed",
+    "fixed_size": "fixed",
+    "sentence": "sentence",
+    "markdown": "markdown",
+    "md": "markdown",
+    "token": "token",
+}
+
+
+def _canonical_chunk_strategy(value: Any) -> Any:
+    """Map a known alias (any case) to its canonical name; leave others as-is.
+
+    Unknown values pass through untouched so the existing checks (the
+    ``Literal`` on construction, :meth:`ChunkingSettings.validate_issues` for
+    assigned values) still report them the same way.
+    """
+    if isinstance(value, str):
+        return _CHUNK_STRATEGY_ALIASES.get(value.lower(), value)
+    return value
+
+
 class ChunkingSettings(BaseModel):
     """Settings for the RAG chunkers (fixed / sentence / markdown / token)."""
 
@@ -127,6 +156,20 @@ class ChunkingSettings(BaseModel):
     chunk_overlap: int = 64
     encoding: str = "cl100k_base"    # tiktoken encoding for the token strategy
     max_chunk_size: int = 0          # >0 only caps the markdown chunker's split
+
+    # Store the canonical name (``"md"`` → ``"markdown"``) both on construction
+    # and on attribute assignment (CLI / WebUI assign ``cfg.chunking.strategy``
+    # directly), so a dumped config always reloads and consumers that compare
+    # against canonical names see one spelling.
+    @field_validator("strategy", mode="before")
+    @classmethod
+    def _canonicalize_strategy(cls, value: Any) -> Any:
+        return _canonical_chunk_strategy(value)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name == "strategy":
+            value = _canonical_chunk_strategy(value)
+        super().__setattr__(name, value)
 
     def validate_issues(self) -> list[str]:
         """Mirror the chunker-side ValueError rules as human-readable strings.
@@ -138,8 +181,13 @@ class ChunkingSettings(BaseModel):
         """
         if not self.enabled:
             return []
+        strategy = _CHUNK_STRATEGY_ALIASES.get(str(self.strategy).lower())
+        if strategy is None:
+            return [
+                f"不支持的分块策略：{self.strategy}（可选 fixed/sentence/markdown/token）"
+            ]
         issues: list[str] = []
-        if self.strategy in ("fixed", "sentence", "token"):
+        if strategy in ("fixed", "sentence", "token"):
             if self.chunk_size <= 0:
                 issues.append("chunk_size 必须 > 0")
             if self.chunk_overlap < 0 or self.chunk_overlap >= self.chunk_size:

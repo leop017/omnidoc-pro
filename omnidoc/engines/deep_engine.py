@@ -26,6 +26,30 @@ def _ext(source: str) -> str:
     return Path(source).suffix.lower()
 
 
+# Most filesystems (ext4, APFS, NTFS via UTF-8 tools) cap a single file name
+# at 255 bytes; keep output names safely below that.
+_MAX_NAME_BYTES = 240
+
+
+def _fit_filename(stem: str, tail: str) -> str:
+    """Return ``stem + tail`` cut to :data:`_MAX_NAME_BYTES` UTF-8 bytes.
+
+    Only ``stem`` is shortened (on a character boundary), so the suffix and
+    extension in ``tail`` survive. Names that already fit are returned as-is.
+    """
+    name = stem + tail
+    if len(name.encode("utf-8")) <= _MAX_NAME_BYTES:
+        return name
+    budget = _MAX_NAME_BYTES - len(tail.encode("utf-8"))
+    if budget < 16:
+        # The tail alone is (nearly) too long: shorten the whole name and keep
+        # only its extension.
+        stem, tail = os.path.splitext(name)
+        budget = _MAX_NAME_BYTES - len(tail.encode("utf-8"))
+    cut = stem.encode("utf-8")[:budget].decode("utf-8", errors="ignore")
+    return (cut.rstrip() or "untitled") + tail
+
+
 def _importable(mod: str) -> bool:
     import importlib.util
 
@@ -164,7 +188,7 @@ class DeepEngine(EngineInterface):
         result.metadata = dict(built.get("metadata", {}))
         if output_dir:
             name = self._claim_name(
-                f"{built['stem']}_{built.get('suffix', 'doc')}.{output_fmt}",
+                _fit_filename(built["stem"], f"_{built.get('suffix', 'doc')}.{output_fmt}"),
                 config.get("_used_output_names"),
             )
             self._write_resilient(result, [os.path.join(output_dir, name)], [serialized])
@@ -212,10 +236,14 @@ class DeepEngine(EngineInterface):
             result.status = ConversionStatus.DEGRADED
         if output_dir:
             used = config.get("_used_output_names")
+            if used is None:
+                # Sheet suffixes are already unique, so a local registry only
+                # matters when length capping makes two long names collide.
+                used = set()
             paths = [
                 os.path.join(
                     output_dir,
-                    self._claim_name(f"{built['stem']}_{s['sn_clean']}.{output_fmt}", used),
+                    self._claim_name(_fit_filename(built["stem"], f"_{s['sn_clean']}.{output_fmt}"), used),
                 )
                 for s in built["sheets"]
             ]
@@ -231,6 +259,7 @@ class DeepEngine(EngineInterface):
         batch-scoped registry seeded by the controller (``None`` disables
         claiming for single-source conversions).
         """
+        candidate = _fit_filename(*os.path.splitext(candidate))
         if used is None:
             return candidate
         if candidate not in used:
@@ -238,9 +267,9 @@ class DeepEngine(EngineInterface):
             return candidate
         stem, ext = os.path.splitext(candidate)
         n = 1
-        while f"{stem}_{n}{ext}" in used:
+        while _fit_filename(stem, f"_{n}{ext}") in used:
             n += 1
-        unique = f"{stem}_{n}{ext}"
+        unique = _fit_filename(stem, f"_{n}{ext}")
         used.add(unique)
         return unique
 

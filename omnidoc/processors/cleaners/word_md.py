@@ -20,7 +20,16 @@ _HORIZ_WS_PATTERN = re.compile(r"[ \t]+")
 _FULLWIDTH_SPACE = "\u3000"
 # A line that opens or closes a fenced code block (``` or ~~~), possibly
 # with a language tag: "```python". Used to keep code-block whitespace intact.
-_FENCE_PATTERN = re.compile(r"^\s*(?:`{3,}|~{3,})")
+# Group 1 is the fence run itself, group 2 whatever follows it on the line.
+# Leading indentation is accepted at any depth (``\s*``, wider than
+# CommonMark's 0-3 spaces) so fences nested in list items keep being masked.
+_FENCE_PATTERN = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
+# Leading blockquote markers and indentation (``> > | a |`` -> ``| a |``).
+_QUOTE_PREFIX_PATTERN = re.compile(r"^[\s>]*")
+# GFM table delimiter row (``|---|:--:|``, ``--- | ---``), checked after the
+# blockquote prefix is removed. At least two columns are required: a
+# single-column table always uses leading pipes, which are protected anyway.
+_TABLE_DELIM_PATTERN = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$")
 
 
 class WordMdCleaner(CleanerInterface):
@@ -36,8 +45,9 @@ class WordMdCleaner(CleanerInterface):
     - Multi-form: Page 1 of 10, Page 3 / 10
 
     Document-level rules: ``remove_duplicate_headers`` (drop consecutive
-    duplicate lines), ``remove_empty_lines`` (collapse >=2 empty lines to
-    one), ``normalize_spaces`` (U+3000 + tabs -> single space, collapse
+    duplicate lines, except Markdown table rows starting with ``|``),
+    ``remove_empty_lines`` (collapse >=2 empty lines to one),
+    ``normalize_spaces`` (U+3000 + tabs -> single space, collapse
     internal horizontal whitespace, strip trailing). All four skip lines
     inside fenced (```` ``` ```` / ``~~~``) or indented (>=4 leading
     spaces) code blocks.
@@ -107,14 +117,25 @@ class WordMdCleaner(CleanerInterface):
         return tuple(self._RULES[i] for i in active)
 
     def _code_mask(self, lines: list[str]) -> list[bool]:
-        in_fence = False
+        # CommonMark fence pairing (mirrors ``chunkers.markdown._fenced_ranges``):
+        # a fence closes only on the SAME character with a run at least as long
+        # as the opener and nothing but whitespace after it. A ``~~~`` line
+        # inside a ```` ``` ```` block (or ```` ``` ```` inside ```` ```` ````)
+        # is content, not a toggle. An unclosed fence runs to end of input.
+        open_char = ""
+        open_len = 0
         mask: list[bool] = []
         for line in lines:
-            if _FENCE_PATTERN.match(line):
-                in_fence = not in_fence
+            m = _FENCE_PATTERN.match(line)
+            if m:
+                fence, rest = m.group(1), m.group(2)
+                if not open_char:
+                    open_char, open_len = fence[0], len(fence)
+                elif fence[0] == open_char and len(fence) >= open_len and not rest.strip():
+                    open_char, open_len = "", 0
                 mask.append(True)
                 continue
-            mask.append(in_fence or self._is_code_line(line))
+            mask.append(bool(open_char) or self._is_code_line(line))
         return mask
 
     def _apply_line_rules(
@@ -167,11 +188,16 @@ class WordMdCleaner(CleanerInterface):
 
     @staticmethod
     def _normalize_line_spaces(line: str, code_line: bool = False) -> str:
+        if code_line:
+            # Code keeps its characters verbatim (U+3000 included, e.g. inside
+            # a string literal); only trailing whitespace is trimmed, exactly
+            # as before.
+            if not line.strip():
+                return line
+            return line.rstrip()
         line = line.replace(_FULLWIDTH_SPACE, " ")
         if not line.strip():
             return line
-        if code_line:
-            return line.rstrip()
         match = re.match(r"^([ \t]*)(.*?)([ \t]*)$", line, re.DOTALL)
         if not match:
             return line.rstrip()
@@ -184,8 +210,27 @@ class WordMdCleaner(CleanerInterface):
         result: list[str] = []
         prev: Optional[str] = None
         prev_code = False
+        in_table = False
         for line, code in zip(lines, code_mask):
-            if line.strip() and line == prev and not (code and prev_code):
+            # Markdown table rows (and separator rows) are data: two identical
+            # consecutive rows are two real records, never a repeated page
+            # header, so they are always kept. A table line is one starting
+            # with ``|`` (after any ``>`` quote markers), or a pipe-containing
+            # line inside a table block: a GFM delimiter row followed only by
+            # pipe-containing lines. Pipes in prose outside a table do not
+            # protect a line.
+            body = _QUOTE_PREFIX_PATTERN.sub("", line)
+            if not code and _TABLE_DELIM_PATTERN.match(body):
+                in_table = True
+            elif code or "|" not in line:
+                in_table = False
+            is_table = in_table or body.startswith("|")
+            if (
+                line.strip()
+                and line == prev
+                and not (code and prev_code)
+                and not is_table
+            ):
                 continue
             result.append(line)
             prev = line
