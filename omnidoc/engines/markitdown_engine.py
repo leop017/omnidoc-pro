@@ -567,7 +567,10 @@ def _decode_web(data: bytes, ctype: str) -> str:
 # Content types whose body is shown verbatim (like a local .txt / .md file)
 # instead of being run through MarkItDown's HTML converter.
 _PLAIN_TEXT_MIMES = frozenset({"text/plain", "text/markdown", "text/x-markdown"})
-_HTML_START_RE = re.compile(r"<(?:!doctype|html)", re.IGNORECASE)
+# Leading whitespace / BOMs, ``<!-- ... -->`` comments and an ``<?xml ...?>``
+# declaration (in any order and number) before the first HTML tag.
+_HTML_PROLOG_RE = re.compile(r"(?:[\s\ufeff]|<!--.*?-->|<\?xml\b.*?\?>)*", re.IGNORECASE | re.DOTALL)
+_HTML_START_RE = re.compile(r"<(?:!doctype|html|head|body)\b", re.IGNORECASE)
 
 
 class _PlainTextPage(str):
@@ -579,18 +582,25 @@ class _PlainTextPage(str):
 
 
 def _looks_like_html(text: str) -> bool:
-    """True when ``text`` starts (after whitespace / BOM) with ``<!doctype`` or ``<html``."""
-    return bool(_HTML_START_RE.match(text.lstrip().lstrip("\ufeff").lstrip()))
+    """True when ``text`` starts with ``<!doctype`` / ``<html`` / ``<head`` / ``<body``.
+
+    Leading whitespace, BOMs, ``<!-- ... -->`` comments and an ``<?xml ...?>``
+    declaration are skipped first (case-insensitive).
+    """
+    prolog = _HTML_PROLOG_RE.match(text)
+    return bool(_HTML_START_RE.match(text, prolog.end() if prolog else 0))
 
 
-def _decode_plain_text(data: bytes) -> str:
-    """Decode a plain-text body the way a local ``.txt`` file is decoded.
+def _decode_plain_text(data: bytes, ctype: str = "") -> str:
+    """Decode a ``text/plain`` / ``text/markdown`` body.
 
-    A UTF-8 / UTF-16 / UTF-32 BOM wins and is stripped. Otherwise the charset
-    is detected with ``charset_normalizer`` on the first 64 KiB, as MarkItDown
-    does for a local text file; the HTTP header charset is not used (raw file
-    hosts often send ``charset=utf-8`` for any file). Undecodable bytes become
-    U+FFFD; an undetectable charset falls back to UTF-8.
+    Order: a UTF-8 / UTF-16 / UTF-32 BOM (stripped); strict UTF-8 on the whole
+    body; the Content-Type charset, strict, when present and not UTF-8 (an
+    unknown or non-text codec name is ignored); ``charset_normalizer`` on the
+    whole body (an ``ascii`` guess is ignored, since strict UTF-8 already
+    failed so the body has non-ASCII bytes); finally UTF-8 with U+FFFD for
+    undecodable bytes. A wrong ``charset=utf-8`` header (common on raw file
+    hosts) therefore does not stop detection of e.g. a GBK body.
     """
     import codecs
 
@@ -603,44 +613,30 @@ def _decode_plain_text(data: bytes) -> str:
     ):
         if data.startswith(bom):
             return data[len(bom):].decode(codec, errors="replace")
-    charset = "utf-8"
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    charset = _web_charset(_ctype_charset_label(ctype), from_meta=False)
+    if charset == "cp1252":
+        # WHATWG windows-1252 (also ISO-8859-1 / ASCII labels): every byte maps.
+        return codecs.charmap_decode(data, "strict", _WINDOWS_1252_TABLE)[0]
+    if charset and charset != "utf-8":
+        try:
+            return data.decode(charset)
+        except (LookupError, UnicodeError):
+            pass
     try:
         import charset_normalizer
 
-        best = charset_normalizer.from_bytes(_charset_sample(data)).best()
+        best = charset_normalizer.from_bytes(data).best()
         if best is not None:
-            charset = codecs.lookup(best.encoding).name
+            detected = codecs.lookup(best.encoding).name
+            if detected not in ("ascii", "utf-8"):
+                return data.decode(detected)
     except Exception:  # noqa: BLE001 - detection is best effort; UTF-8 fallback
-        charset = "utf-8"
-    try:
-        return data.decode(charset, errors="replace")
-    except (LookupError, UnicodeError):
-        return data.decode("utf-8", errors="replace")
-
-
-def _charset_sample(data: bytes, size: int = 65536) -> bytes:
-    """First ``size`` bytes, completing a UTF-8 character split at the boundary.
-
-    Mirrors MarkItDown's sample for local text files, so a URL body and the
-    same bytes saved as a local ``.txt`` get the same detected charset.
-    """
-    sample = data[:size]
-    if len(sample) < size:
-        return sample
-    import codecs
-
-    decoder = codecs.getincrementaldecoder("utf-8")(errors="strict")
-    try:
-        decoder.decode(sample, final=False)
-        for extra in range(3):
-            if not decoder.getstate()[0]:
-                return data[: size + extra]
-            decoder.decode(data[size + extra : size + extra + 1], final=False)
-        if not decoder.getstate()[0]:
-            return data[: size + 3]
-    except UnicodeDecodeError:
         pass
-    return sample
+    return data.decode("utf-8", errors="replace")
 
 
 def _fetch_safe_html(url: str, timeout: float = _FETCH_TIMEOUT) -> str:
@@ -655,9 +651,9 @@ def _fetch_safe_html(url: str, timeout: float = _FETCH_TIMEOUT) -> str:
     ``PermissionError`` when a hop resolves to a private IP, ``ValueError`` on
     an unresolvable hostname, a non-http(s) scheme, or too many redirects.
 
-    A ``text/plain`` / ``text/markdown`` / ``text/x-markdown`` body that does
-    not start with ``<!doctype`` / ``<html`` is returned as a
-    ``_PlainTextPage`` decoded like a local text file (``_decode_plain_text``).
+    A ``text/plain`` / ``text/markdown`` / ``text/x-markdown`` body that
+    does not look like HTML (``_looks_like_html``) is returned as a
+    ``_PlainTextPage`` decoded by ``_decode_plain_text``.
     """
     current = url
     for _ in range(_MAX_REDIRECTS + 1):
@@ -686,7 +682,7 @@ def _fetch_safe_html(url: str, timeout: float = _FETCH_TIMEOUT) -> str:
         if mime and not (mime.startswith("text/") or mime in _HTML_MIMES):
             raise ValueError(f"URL 返回的不是网页（Content-Type: {mime}），请下载后按本地文件转换")
         if mime in _PLAIN_TEXT_MIMES:
-            text = _decode_plain_text(data)
+            text = _decode_plain_text(data, ctype)
             if not _looks_like_html(text):
                 return _PlainTextPage(text)
         # BOM > header charset > <meta charset> > UTF-8, with browser

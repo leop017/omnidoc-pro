@@ -109,6 +109,64 @@ def test_1_other_types_unchanged():
         assert r.markdown.strip() == "a\\_b", ctype  # converted as HTML, as before
 
 
+@pytest.mark.parametrize(
+    ("text", "charset"),
+    [
+        ("café résumé naïve", "iso-8859-1"),
+        ("café", "latin-1"),
+        ("“quoted” – dash … €5", "windows-1252"),
+        ("日本", "shift_jis"),
+        ("中文", "gbk"),
+        ("繁體中文測試", "big5"),
+        ("Привет мир", "koi8-r"),
+    ],
+)
+def test_1_plain_text_correct_header_charset_respected(text, charset):
+    # short legacy-encoded bodies: detection alone guesses wrong, the header is right
+    r = _convert_url(f"text/plain; charset={charset}", text.encode(charset))
+    assert r.status.value == "ok"
+    assert r.markdown == text
+
+
+@pytest.mark.parametrize("ctype", ["text/plain", "text/plain; charset=utf-8", 'text/markdown; charset="UTF-8"'])
+def test_1_plain_text_ascii_head_over_64k_then_utf8_tail(ctype):
+    text = "hello world line\n" * 5000 + "尾部中文 café\n"
+    assert len(text) > 65536
+    r = _convert_url(ctype, text.encode("utf-8"))
+    assert r.markdown == text and "\ufffd" not in r.markdown
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"<!-- c --><html><body><h1>Hi</h1></body></html>",
+        b"<?xml version='1.0'?><html><body><h1>Hi</h1></body></html>",
+        b"\xef\xbb\xbf <!--a-->\n<!-- b --> <?XML version='1.0'?>\n<!DOCTYPE html><h1>Hi</h1>",
+        b"<head><title>t</title></head><body><h1>Hi</h1></body>",
+        b"  <BODY><h1>Hi</h1></BODY>",
+    ],
+)
+def test_1_html_after_comments_or_xml_decl_keeps_html_path(body):
+    r = _convert_url("text/plain", body)
+    assert "# Hi" in r.markdown and "<h1>" not in r.markdown
+
+
+def test_1_html_sniff_skips_prolog_and_needs_a_real_tag():
+    for text in ("<!--a--> <!--b-->\n<?XML v?><!--c--><HEAD>", "\ufeff <!-- c --><body>", "<head>"):
+        assert me._looks_like_html(text), text
+    for text in ("<bodyguard> x", "<!-- unclosed <html>", "# T <html>", "<htmlish>", "<headline>"):
+        assert not me._looks_like_html(text), text
+
+
+def test_1_utf16_bom_html_after_comment_keeps_html_path():
+    data = codecs.BOM_UTF16_LE + "<!-- c -->\n<html><body><h1>Hi</h1></body></html>".encode("utf-16-le")
+    r = _convert_url("text/plain", data)
+    assert "# Hi" in r.markdown and "<h1>" not in r.markdown
+    # a UTF-16 BOM still wins over a wrong header charset for real plain text
+    plain = codecs.BOM_UTF16_LE + "hi 中文\n".encode("utf-16-le")
+    assert _convert_url("text/plain; charset=iso-8859-1", plain).markdown == "hi 中文\n"
+
+
 # ── 2: case-insensitive output name collisions ────────────────
 
 
