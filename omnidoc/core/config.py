@@ -65,6 +65,39 @@ class CleaningSettings(BaseModel):
         }
 
 
+class MarkItDownSettings(BaseModel):
+    """Resource limits passed to MarkItDown (>= 0.1.10).
+
+    Empty dict = MarkItDown's own defaults. Keys are the field names of
+    ``markitdown.PdfLimits`` (``max_input_bytes``, ``max_chars_per_page``,
+    ``max_total_chars``, ``max_output_chars``) and ``markitdown.ArchiveLimits``
+    (``max_member_bytes``, ``max_total_bytes``, ``max_entries``, ``max_depth``,
+    ``max_compression_ratio``, ``ratio_grace_bytes``); only the keys given
+    override the defaults. A conversion that exceeds a limit fails with a
+    readable error and is not retried by another engine.
+    """
+
+    pdf_limits: dict[str, Any] = Field(default_factory=dict)
+    archive_limits: dict[str, Any] = Field(default_factory=dict)
+
+    def validate_issues(self) -> list[str]:
+        """Human-readable problems with the limits (empty list = valid)."""
+        issues: list[str] = []
+        try:
+            from markitdown import ArchiveLimits, PdfLimits
+        except ImportError:  # MarkItDown not installed / older than 0.1.10
+            return issues
+        for label, cls, values in (
+            ("pdf_limits", PdfLimits, self.pdf_limits),
+            ("archive_limits", ArchiveLimits, self.archive_limits),
+        ):
+            try:
+                cls(**values)
+            except (TypeError, ValueError) as e:
+                issues.append(f"markitdown.{label} 无效：{e}")
+        return issues
+
+
 class ChunkingSettings(BaseModel):
     """Settings for the RAG chunkers (fixed / sentence / markdown / token)."""
 
@@ -115,6 +148,7 @@ class OmniDocConfig(BaseModel):
     llm: LlmSettings = Field(default_factory=LlmSettings)
     cleaning: CleaningSettings = Field(default_factory=CleaningSettings)
     chunking: ChunkingSettings = Field(default_factory=ChunkingSettings)
+    markitdown: MarkItDownSettings = Field(default_factory=MarkItDownSettings)
 
     # ── escape hatch for UI / CLI specific knobs ──────────────
     extra: dict[str, Any] = Field(default_factory=dict)
@@ -132,6 +166,7 @@ class OmniDocConfig(BaseModel):
             "cleaning_rules": self.cleaning.as_rules(),
             "cleaning_enabled": self.cleaning.enabled,
             "chunking": self.chunking.model_dump(),
+            "markitdown": self.markitdown.model_dump(),
             "extra": self.extra,
         }
 

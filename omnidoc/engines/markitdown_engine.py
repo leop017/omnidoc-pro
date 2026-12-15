@@ -37,6 +37,11 @@ _UNPARSEABLE_EXTS = {".doc"}
 _MAX_REDIRECTS = 10
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _FETCH_TIMEOUT = 30.0
+# Upper bound on a fetched page's body *after* content decoding (gzip/deflate
+# are decoded by urllib3), so neither a huge page nor a compression bomb can
+# exhaust memory.
+_MAX_FETCH_BYTES = 100 * 1024 * 1024
+_FETCH_CHUNK = 64 * 1024
 # Max distinct validated addresses tried when the first cannot connect.
 _MAX_IP_ATTEMPTS = 3
 # Networks the stdlib ``ipaddress`` flags miss but that must never be
@@ -199,9 +204,40 @@ def _fetch_via_ip(url: str, ip: str, timeout: float):
     else:
         pool = urllib3.HTTPConnectionPool(ip, port, **pool_kwargs)
     try:
-        return pool.urlopen("GET", target, headers=headers, redirect=False, preload_content=True)
+        resp = pool.urlopen("GET", target, headers=headers, redirect=False, preload_content=False)
+        try:
+            body = _read_capped(resp)
+        finally:
+            resp.release_conn()
+        return _FetchedResponse(resp.status, resp.headers, body)
     finally:
         pool.close()
+
+
+class _FetchedResponse:
+    """The parts of a urllib3 response the caller uses, with the body read."""
+
+    __slots__ = ("status", "headers", "data")
+
+    def __init__(self, status: int, headers, data: bytes):
+        self.status = status
+        self.headers = headers
+        self.data = data
+
+
+def _read_capped(resp, limit: int | None = None) -> bytes:
+    """Read the decoded body, refusing more than ``limit`` bytes (default ``_MAX_FETCH_BYTES``)."""
+    limit = _MAX_FETCH_BYTES if limit is None else limit
+    too_big = f"网页内容超过 {limit // (1024 * 1024)} MB 上限，已停止抓取"
+    length = resp.headers.get("Content-Length", "")
+    if length.isdigit() and int(length) > limit:
+        raise ValueError(too_big)
+    buf = bytearray()
+    for chunk in resp.stream(_FETCH_CHUNK, decode_content=True):
+        buf += chunk
+        if len(buf) > limit:
+            raise ValueError(too_big)
+    return bytes(buf)
 
 
 def _fetch_first_reachable(url: str, ips, timeout: float):
@@ -302,6 +338,41 @@ def _build_llm_kwargs(llm: dict[str, Any], offline_mode: bool) -> dict[str, Any]
     return kwargs
 
 
+def _build_limit_kwargs(settings: dict[str, Any]) -> dict[str, Any]:
+    """``pdf_limits`` / ``archive_limits`` kwargs for ``MarkItDown()``.
+
+    Only overrides that were configured are passed, so MarkItDown's own
+    defaults apply otherwise. Invalid values raise ``ValueError`` /
+    ``TypeError`` here, which the engine reports as a conversion error.
+    """
+    settings = settings or {}
+    kwargs: dict[str, Any] = {}
+    pdf, archive = settings.get("pdf_limits") or {}, settings.get("archive_limits") or {}
+    if pdf:
+        from markitdown import PdfLimits
+
+        kwargs["pdf_limits"] = PdfLimits(**pdf)
+    if archive:
+        from markitdown import ArchiveLimits
+
+        kwargs["archive_limits"] = ArchiveLimits(**archive)
+    return kwargs
+
+
+def _limit_message(exc: BaseException) -> str | None:
+    """Readable message for MarkItDown's ``ResourceLimitExceeded`` (else None)."""
+    try:
+        from markitdown import ResourceLimitExceeded
+    except ImportError:
+        return None
+    if not isinstance(exc, ResourceLimitExceeded):
+        return None
+    return (
+        f"超出 MarkItDown 资源上限（{exc}），已停止转换。"
+        "确认文件可信后，可通过配置 markitdown.pdf_limits / markitdown.archive_limits 调高上限。"
+    )
+
+
 class MarkItDownEngine(EngineInterface):
     name = "markitdown"
 
@@ -333,7 +404,9 @@ class MarkItDownEngine(EngineInterface):
         MarkItDown = self._ensure()
         llm_kwargs = _build_llm_kwargs(config.get("llm", {}), config.get("offline_mode", False))
         enable_plugins = bool(config.get("enable_plugins", False))
-        md = MarkItDown(enable_plugins=enable_plugins, **llm_kwargs)
+        md = MarkItDown(
+            enable_plugins=enable_plugins, **llm_kwargs, **_build_limit_kwargs(config.get("markitdown", {}))
+        )
         if "://" in source:
             html = _fetch_safe_html(source)
             result = md.convert_stream(
@@ -388,7 +461,8 @@ class MarkItDownEngine(EngineInterface):
             result.document = Document(text=result.markdown)
         except Exception as e:  # noqa: BLE001 - breadth engine already degrades softly
             result.status = ConversionStatus.ERROR
-            result.add_error(f"{type(e).__name__}: {e}")
-            result.markdown = f"## ⚠️ {source}\n\n_{type(e).__name__}: {e}_\n"
+            msg = _limit_message(e) or f"{type(e).__name__}: {e}"
+            result.add_error(msg)
+            result.markdown = f"## ⚠️ {source}\n\n_{msg}_\n"
         result.elapsed = time.perf_counter() - t0
         return result

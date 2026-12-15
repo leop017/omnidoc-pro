@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omnidoc-pro"
-version = "0.3.13"
+version = "0.3.14"
 description = "OmniDoc Pro: one-stop local document pre-processing workbench for RAG — deep Word/Excel parsing + MarkItDown breadth + LLM enrichment, fully UI-decoupled."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -44,8 +44,8 @@ dependencies = [
 
 [project.optional-dependencies]
 # MarkItDown engine (breadth: PDF/PPT/images/audio/URL).
-markitdown = ["markitdown>=0.1.7"]
-markitdown-all = ["markitdown[all]>=0.1.7"]
+markitdown = ["markitdown>=0.1.10"]
+markitdown-all = ["markitdown[all]>=0.1.10"]
 # LLM image-description / metadata enrichment (OpenAI- or Ollama-compatible).
 llm = ["openai>=1.0.0"]
 # Token-based chunking (chunking.strategy = "token").

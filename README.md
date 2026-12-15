@@ -9,7 +9,7 @@
 <p>
   <a href="https://pypi.org/project/omnidoc-pro/"><img alt="PyPI 版本" src="https://img.shields.io/pypi/v/omnidoc-pro?label=PyPI&color=blueviolet"></a>
   <img alt="Python 版本" src="https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blueviolet">
-  <img alt="测试" src="https://img.shields.io/badge/tests-510%20passed-rgb:4c1,1f6,1d4">
+  <img alt="测试" src="https://img.shields.io/badge/tests-523%20passed-rgb:4c1,1f6,1d4">
   <a href="./LICENSE"><img alt="许可" src="https://img.shields.io/badge/license-GPL%20v3%20%7C%20Commercial-rgb:4c1,1f6,1d4"></a>
 </p>
 <p>
@@ -26,7 +26,7 @@
 | **广度覆盖** | PDF / PPT / 图片 / 音频 / HTML / CSV / EPUB / 网页 URL 等 15+ 格式（MarkItDown 引擎） |
 | **优雅降级** | 深度引擎失败自动降级到广度引擎，单个文件出错不中断整批处理 |
 | **RAG 分块** | 内置 4 种分块策略（固定大小 / 句子 / Markdown 结构 / 按 token），输出带元数据 |
-| **LLM 增强** | 可选 OpenAI / Ollama 图像描述，`asyncio.Semaphore` 限流，离线时自动跳过 |
+| **LLM 增强** | 可选 OpenAI / Ollama 图像描述，`asyncio.Semaphore` 限流，离线模式下自动跳过（离线模式只关闭 LLM，网页抓取与音频转写仍会联网） |
 | **扫描版 PDF** | 可选：用视觉模型逐字转写没有文字层的 PDF 页，混合 PDF 只补扫描页（默认关闭，需 `[vision]`） |
 | **SSRF 防护** | URL 抓取自动拒绝内网 / 回环 / 保留 IP，防止服务器端请求伪造 |
 | **UI 解耦** | 核心层零 UI 依赖；Gradio WebUI 和 Typer CLI 只是薄壳 |
@@ -193,12 +193,20 @@ for chunk in result.chunks:
 | 广度 | PDF `.pdf` | MarkItDownEngine |
 | 广度 | PPT `.ppt` `.pptx` | MarkItDownEngine |
 | 广度 | 图片 `.png` `.jpg` `.jpeg` `.webp` `.gif` | MarkItDownEngine |
-| 广度 | 音频 `.mp3` `.wav` `.m4a` | MarkItDownEngine（需 whisper） |
+| 广度 | 音频 `.mp3` `.wav` `.m4a` | MarkItDownEngine（需 `[markitdown-all]`；mp3 / m4a 另需 ffmpeg。转写会把音频上传到 Google 语音识别服务，默认按英语识别） |
 | 广度 | 网页 `http(s)://...` | MarkItDownEngine（+ SSRF 防护） |
 | 广度 | HTML `.html` `.htm` | MarkItDownEngine |
 | 广度 | CSV `.csv` | MarkItDownEngine |
 | 广度 | EPUB `.epub` | MarkItDownEngine |
 | 广度 | 文本 `.txt` `.md` | MarkItDownEngine |
+
+**资源上限（MarkItDown ≥ 0.1.10）**：广度引擎默认启用 MarkItDown 自带的 PDF 和压缩包资源上限，包括 PDF 不超过 128 MB、单个压缩成员不超过 32 MB、解压总量不超过 128 MB、压缩比不超过 100。超出上限时，转换以中文错误结束，不会回退到其他引擎。处理可信的大文件时，可以在配置里调高上限：
+
+```python
+cfg = OmniDocConfig()
+cfg.markitdown.pdf_limits = {"max_input_bytes": 512 * 1024 * 1024}
+cfg.markitdown.archive_limits = {"max_compression_ratio": 1000}
+```
 
 ## 🗂 项目结构
 
@@ -285,7 +293,7 @@ git push origin vX.Y.Z
 
 ## 📊 版本
 
-当前版本 **0.3.13** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
+当前版本 **0.3.14** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
 
 ## 👤 致谢
 
