@@ -146,7 +146,7 @@ def apply_pdf_vision(
     Returns ``(markdown, warnings, metadata)``. ``markdown`` is returned
     unchanged when no page lacks a text layer, when pypdfium2 is missing, or
     when every transcription failed. ``metadata`` is the ``pdf_vision`` dict
-    for ``Document.metadata`` (``None`` when nothing was attempted).
+    for ``DocumentResult.metadata`` (``None`` when nothing was attempted).
     """
     llm = config.get("llm") or {}
     try:

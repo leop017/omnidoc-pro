@@ -310,6 +310,8 @@ def _on_convert(
         if r.chunks:
             total_chunks += len(r.chunks)
             line += f" · 分块={len(r.chunks)}"
+        if r.errors:
+            line += " · ❌ " + " | ".join(r.errors)
         if r.warnings:
             line += " · ⚠️ " + " | ".join(r.warnings)
         status_lines.append(line)
