@@ -49,6 +49,15 @@ class ExcelBuilder:
         # ``header=None`` there is no text header row to force a column to
         # ``object``, so pandas would otherwise promote an int column holding
         # a blank (or a float) to float64 and render ``1`` as ``1.0``.
+        #
+        # ``keep_default_na=False, na_values=[""]``: pandas' default NA list
+        # would turn real *text* cells such as "NA", "N/A", "null", "None",
+        # "nan" or "#N/A" into NaN and render them blank. Only the empty
+        # string stays NA - that is what both readers (openpyxl and xlrd)
+        # yield for an empty cell, so blank cells are still NaN and
+        # ``dropna(how="all")`` / the merge remap behave exactly as before.
+        # Excel *error* cells (a cached ``#N/A`` / ``#DIV/0!`` result) are
+        # returned as NaN by the readers themselves, so they stay blank.
         ext = Path(input_path).suffix.lower()
         engine = "xlrd" if ext == ".xls" else "openpyxl"
         if ext == ".xls":
@@ -62,12 +71,16 @@ class ExcelBuilder:
             if not existing:
                 return {}
             all_sheets = pd.read_excel(
-                input_path, sheet_name=existing, engine=engine, header=None, dtype=object
+                input_path, sheet_name=existing, engine=engine, header=None, dtype=object,
+                keep_default_na=False, na_values=[""],
             )
             if not isinstance(all_sheets, dict):
                 all_sheets = {existing[0]: all_sheets}
             return all_sheets
-        return pd.read_excel(input_path, sheet_name=None, engine=engine, header=None, dtype=object)
+        return pd.read_excel(
+            input_path, sheet_name=None, engine=engine, header=None, dtype=object,
+            keep_default_na=False, na_values=[""],
+        )
 
     @staticmethod
     def _get_all_sheet_names(input_path: str, ext: str) -> list[str]:
@@ -599,22 +612,27 @@ def _generate_json_data(rows_data: list, merged_map: dict, sheet_name: str) -> d
         }
 
     headers = list(rows_data[0])
+    borrowed: set[int] = set()
     for c in range(len(headers)):
         if not headers[c]:
             for r in range(1, len(rows_data)):
                 if c < len(rows_data[r]) and rows_data[r][c]:
                     headers[c] = rows_data[r][c]
+                    borrowed.add(c)
                     break
 
-    # header=None treats the first row as plain data, so pandas may name the
-    # columns ``0, 1, 2`` or ``Unnamed: N`` when the first row has blanks.
-    # Sanitise the header list: replace anything that matches those patterns
-    # with a stable ``col_{n}`` placeholder so downstream JSON keys stay clean.
+    # ``headers`` holds the sheet's own first-row cell text (``safe_str`` of
+    # each value); with header=None pandas' ``0, 1, 2`` column labels never
+    # reach it. So a real numeric header such as a year (``2023``) is kept as
+    # written. ``Unnamed: N`` text (left behind by a pandas export) is still
+    # replaced with a stable ``col_{n}`` placeholder, and so is a bare number
+    # *borrowed* from a data row because the header cell itself was empty.
     import re
-    _col_re = re.compile(r'^(Unnamed:\s*\d+|\d+)$')
-    for i, h in enumerate(headers, start=1):
-        if _col_re.match(str(h)):
-            headers[i - 1] = f"col_{i}"
+    _unnamed_re = re.compile(r'^Unnamed:\s*\d+$')
+    _number_re = re.compile(r'^\d+$')
+    for c, h in enumerate(headers):
+        if _unnamed_re.match(str(h)) or (c in borrowed and _number_re.match(str(h))):
+            headers[c] = f"col_{c + 1}"
 
     merged_cells_info = [
         {"row": k[0], "col": k[1], "rowspan": v.rowspan, "colspan": v.colspan}

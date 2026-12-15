@@ -9,7 +9,7 @@
 <p>
   <a href="https://pypi.org/project/omnidoc-pro/"><img alt="PyPI 版本" src="https://img.shields.io/pypi/v/omnidoc-pro?label=PyPI&color=blueviolet"></a>
   <img alt="Python 版本" src="https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blueviolet">
-  <img alt="测试" src="https://img.shields.io/badge/tests-544%20passed-rgb:4c1,1f6,1d4">
+  <img alt="测试" src="https://img.shields.io/badge/tests-752%20passed-rgb:4c1,1f6,1d4">
   <a href="./LICENSE"><img alt="许可" src="https://img.shields.io/badge/license-GPL%20v3%20%7C%20Commercial-rgb:4c1,1f6,1d4"></a>
 </p>
 <p>
@@ -66,7 +66,7 @@
 
 Windows 用户可下载独立可执行文件（已内置 Python + 全部依赖，解压即用）：
 
-- [`omnidoc.exe`](https://github.com/leop017/omnidoc-pro/releases) — CLI 版（双击或拖文件转换）
+- [`omnidoc.exe`](https://github.com/leop017/omnidoc-pro/releases) — CLI 版（把文件拖到 exe 上即可转换，结果显示在窗口中；双击查看用法）
 - [`omnidoc-web.exe`](https://github.com/leop017/omnidoc-pro/releases) — WebUI 版（自动开浏览器）
 
 > 注：exe 中 token 分块（tiktoken）首次使用需联网下载编码文件，之后会缓存；离线环境请改用其他分块策略。
@@ -312,7 +312,7 @@ git push origin vX.Y.Z
 
 ## 📊 版本
 
-当前版本 **0.3.15** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
+当前版本 **0.3.16** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
 
 ## 👤 致谢
 

@@ -76,8 +76,9 @@ _LLM_PROVIDERS = ("openai", "ollama")
 
 def _default_llm_provider() -> str:
     """Initial Provider radio value: env ``OMNIDOC_LLM_PROVIDER`` when it is
-    one of the radio choices, else ``"openai"`` (same default as the CLI)."""
-    env = os.environ.get("OMNIDOC_LLM_PROVIDER", "")
+    one of the radio choices (after ``.strip().lower()``), else ``"openai"``
+    (same default as the CLI)."""
+    env = os.environ.get("OMNIDOC_LLM_PROVIDER", "").strip().lower()
     return env if env in _LLM_PROVIDERS else "openai"
 
 
@@ -85,7 +86,7 @@ def _on_test_llm(base_url: str, api_key: str, model: str, provider: str = "") ->
     return test_llm_connection(
         {
             "enabled": True,
-            "provider": provider or os.environ.get("OMNIDOC_LLM_PROVIDER", "openai"),
+            "provider": provider or _default_llm_provider(),
             "base_url": base_url or "",
             "api_key": api_key or "",
             "model": model or "",
@@ -170,7 +171,7 @@ def _build_config(
     cfg.llm.api_key = llm_api_key or ""
     cfg.llm.model = llm_model or ""
     cfg.llm.prompt = llm_prompt or ""
-    cfg.llm.provider = llm_provider or os.environ.get("OMNIDOC_LLM_PROVIDER", "openai")
+    cfg.llm.provider = llm_provider or _default_llm_provider()
     cfg.llm.pdf_vision = bool(pdf_vision)
     cfg.markitdown.charset = (encoding or "").strip()
     return cfg

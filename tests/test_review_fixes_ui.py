@@ -90,19 +90,24 @@ def test_u3_cli_convert_uses_env_provider(monkeypatch):
     class _Ctl:
         def convert_batch(self, sources, cfg):
             seen["provider"] = cfg.llm.provider
-            return []
+            return [DocumentResult(source="a.txt", markdown="ok")]
 
     monkeypatch.setattr(cli, "get_controller", lambda: _Ctl())
-    monkeypatch.setenv("OMNIDOC_LLM_PROVIDER", "ollama")
-    CliRunner().invoke(cli.app, ["convert", "a.txt"])
-    assert seen["provider"] == "ollama"
 
-    CliRunner().invoke(cli.app, ["convert", "--llm-provider", "openai", "a.txt"])
-    assert seen["provider"] == "openai"
+    def _run(args):
+        # Reset per invoke: CliRunner swallows exceptions, so a stale value
+        # from the previous call must not satisfy the next assertion.
+        seen.clear()
+        res = CliRunner().invoke(cli.app, args)
+        assert res.exception is None and res.exit_code == 0, res.output
+        return seen["provider"]
+
+    monkeypatch.setenv("OMNIDOC_LLM_PROVIDER", "ollama")
+    assert _run(["convert", "a.txt"]) == "ollama"
+    assert _run(["convert", "--llm-provider", "openai", "a.txt"]) == "openai"
 
     monkeypatch.delenv("OMNIDOC_LLM_PROVIDER")
-    CliRunner().invoke(cli.app, ["convert", "a.txt"])
-    assert seen["provider"] == "openai"
+    assert _run(["convert", "a.txt"]) == "openai"
 
 
 def test_u3_webui_default_provider(monkeypatch):

@@ -29,9 +29,31 @@ _PROVIDER_ENV = "OMNIDOC_LLM_PROVIDER"
 
 # ── shared helpers (importable without typer) ────────────────────
 
+_LLM_PROVIDERS = ("openai", "ollama")
+
+
 def _resolve_provider(provider: str = "") -> str:
-    """Explicit provider, else env ``OMNIDOC_LLM_PROVIDER``, else ``"openai"``."""
-    return provider or os.environ.get(_PROVIDER_ENV, "") or "openai"
+    """Explicit provider, else env ``OMNIDOC_LLM_PROVIDER``, else ``"openai"``.
+
+    Both sources are normalised with ``.strip().lower()`` so ``Ollama`` /
+    ``"ollama "`` mean ``ollama``; the value is not validated here (see
+    :func:`_provider_issue`).
+    """
+    return (
+        (provider or "").strip().lower()
+        or os.environ.get(_PROVIDER_ENV, "").strip().lower()
+        or "openai"
+    )
+
+
+def _provider_issue(resolved: str) -> str | None:
+    """Error message when a resolved provider is unsupported, else None."""
+    if resolved in _LLM_PROVIDERS:
+        return None
+    return (
+        f"不支持的 LLM 提供商：{resolved}（可选 {'/'.join(_LLM_PROVIDERS)}；"
+        f"来自 --llm-provider/--provider 或 env {_PROVIDER_ENV}）"
+    )
 
 
 def _resolve_llm(
@@ -209,6 +231,12 @@ if typer is not None:
         if pdf_vision and not llm and not offline:
             typer.echo("❌ --pdf-vision 需要同时启用 --llm 并配置模型")
             raise typer.Exit(code=2)
+        # Only validate the provider when LLM enrichment is actually on, so a
+        # stray OMNIDOC_LLM_PROVIDER never breaks a plain convert.
+        provider_issue = _provider_issue(cfg.llm.provider) if cfg.llm.enabled else None
+        if provider_issue:
+            typer.echo(f"❌ {provider_issue}")
+            raise typer.Exit(code=2)
         issues = cfg.chunking.validate_issues()
         if issues:
             typer.echo(f"❌ 分块参数校验失败：{'；'.join(issues)}")
@@ -260,10 +288,15 @@ if typer is not None:
         timeout: float = typer.Option(30.0, "--timeout", help="连接超时（秒）"),
     ) -> None:
         """探测 LLM 端点连通性（最小 chat 请求），打印结果。"""
+        resolved_provider = _resolve_provider(provider)
+        provider_issue = _provider_issue(resolved_provider)
+        if provider_issue:
+            typer.echo(f"❌ {provider_issue}")
+            raise typer.Exit(code=2)
         status = test_llm_connection(
             {
                 "enabled": True,
-                "provider": _resolve_provider(provider),
+                "provider": resolved_provider,
                 "base_url": base_url or os.environ.get(_BASE_URL_ENV, ""),
                 "api_key": api_key or os.environ.get(_API_KEY_ENV, ""),
                 "model": model or os.environ.get(_MODEL_ENV, ""),
@@ -300,6 +333,41 @@ else:
     app = None  # type: ignore[assignment]
 
 
+_SUBCOMMANDS = ("convert", "test-llm", "webui")
+
+
+def _inject_convert(argv: list[str]) -> bool:
+    """Drag-and-drop support: ``omnidoc <existing path> ...`` → ``omnidoc convert ...``.
+
+    ``argv`` is ``sys.argv`` and is edited in place. A known subcommand or an
+    option (``-...``) is never rewritten, even when a file of that name exists;
+    only an existing file / directory path as the first argument is. Returns
+    True when ``convert`` was inserted.
+    """
+    if len(argv) < 2:
+        return False
+    first = argv[1]
+    if first in _SUBCOMMANDS or first.startswith("-"):
+        return False
+    if not os.path.exists(first):
+        return False
+    argv.insert(1, "convert")
+    return True
+
+
+def _should_pause(inserted: bool, no_args: bool) -> bool:
+    """Keep the console open for a frozen Windows exe started by double-click
+    (no args) or by dropping files on it — never for a normal Python install."""
+    return bool(getattr(sys, "frozen", False)) and sys.platform == "win32" and (inserted or no_args)
+
+
+def _pause_before_exit() -> None:
+    try:
+        input("按回车键退出…")
+    except (EOFError, KeyboardInterrupt, OSError, RuntimeError):
+        pass
+
+
 def main() -> None:
     """Console-script entry point (``omnidoc`` → ``omnidoc.ui.cli:main``)."""
     for _stream in (sys.stdout, sys.stderr):
@@ -310,7 +378,14 @@ def main() -> None:
     if app is None:
         print("未检测到 Typer。请安装 CLI 依赖：pip install 'omnidoc-pro[cli]'")
         raise SystemExit(1)
-    app()
+    no_args = len(sys.argv) < 2
+    inserted = _inject_convert(sys.argv)
+    pause = _should_pause(inserted, no_args)
+    try:
+        app()
+    finally:
+        if pause:
+            _pause_before_exit()
 
 
 if __name__ == "__main__":

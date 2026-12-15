@@ -194,12 +194,15 @@ class TestGenerateJsonData:
         assert result["data"] == []
 
     def test_unnamed_headers_sanitized(self):
-        # Simulate what pandas would produce with header=None and blank first-row cells
-        rows = [["H1", "0"], ["A", "B"]]  # "0" would be a numeric label
+        # rows_data holds the sheet's own cell text (header=None: pandas'
+        # integer column labels never reach it), so a numeric header cell
+        # such as "0" or a year is real header text and is kept. A bare
+        # number *borrowed* from a data row for an empty header cell still
+        # gets the col_N placeholder.
+        rows = [["H1", "0", ""], ["A", "B", "7"]]
         result = _generate_json_data(rows, {}, "Sheet1")
         headers = result["metadata"]["headers"]
-        assert "0" not in [h for h in headers if h]  # "0" should be replaced
-        assert "col_2" in headers  # replaced with col_2
+        assert headers == ["H1", "0", "col_3"]
 
     def test_unnamed_pattern_sanitized(self):
         rows = [["H1", "Unnamed: 1"], ["A", "B"]]

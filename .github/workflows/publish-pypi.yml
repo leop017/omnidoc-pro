@@ -31,6 +31,23 @@ jobs:
           python-version: "3.11"
           cache: pip
 
+      - name: Check tag matches package version
+        shell: bash
+        env:
+          # Same ref the rest of the workflow uses: the workflow_dispatch input,
+          # else the pushed tag.
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          ref="${INPUT_REF:-$GITHUB_REF_NAME}"
+          tag="${ref#v}"
+          pyproject=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          init=$(python -c "import ast; t = ast.parse(open('omnidoc/__init__.py', encoding='utf-8').read()); print(next(n.value.value for n in t.body if isinstance(n, ast.Assign) and any(getattr(x, 'id', '') == '__version__' for x in n.targets)))")
+          echo "tag=${tag} pyproject=${pyproject} __version__=${init}"
+          if [ "$tag" != "$pyproject" ] || [ "$tag" != "$init" ]; then
+            echo "::error::Tag ${ref} does not match pyproject.toml (${pyproject}) / omnidoc.__version__ (${init}). Bump the version before tagging."
+            exit 1
+          fi
+
       - name: Install deps
         run: pip install -e ".[full,test]"
 

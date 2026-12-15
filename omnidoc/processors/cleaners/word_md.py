@@ -24,6 +24,12 @@ _FULLWIDTH_SPACE = "\u3000"
 # Leading indentation is accepted at any depth (``\s*``, wider than
 # CommonMark's 0-3 spaces) so fences nested in list items keep being masked.
 _FENCE_PATTERN = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
+# Leading blockquote markers and indentation (``> > | a |`` -> ``| a |``).
+_QUOTE_PREFIX_PATTERN = re.compile(r"^[\s>]*")
+# GFM table delimiter row (``|---|:--:|``, ``--- | ---``), checked after the
+# blockquote prefix is removed. At least two columns are required: a
+# single-column table always uses leading pipes, which are protected anyway.
+_TABLE_DELIM_PATTERN = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$")
 
 
 class WordMdCleaner(CleanerInterface):
@@ -204,15 +210,26 @@ class WordMdCleaner(CleanerInterface):
         result: list[str] = []
         prev: Optional[str] = None
         prev_code = False
+        in_table = False
         for line, code in zip(lines, code_mask):
             # Markdown table rows (and separator rows) are data: two identical
             # consecutive rows are two real records, never a repeated page
-            # header, so they are always kept.
+            # header, so they are always kept. A table line is one starting
+            # with ``|`` (after any ``>`` quote markers), or a pipe-containing
+            # line inside a table block: a GFM delimiter row followed only by
+            # pipe-containing lines. Pipes in prose outside a table do not
+            # protect a line.
+            body = _QUOTE_PREFIX_PATTERN.sub("", line)
+            if not code and _TABLE_DELIM_PATTERN.match(body):
+                in_table = True
+            elif code or "|" not in line:
+                in_table = False
+            is_table = in_table or body.startswith("|")
             if (
                 line.strip()
                 and line == prev
                 and not (code and prev_code)
-                and not line.strip().startswith("|")
+                and not is_table
             ):
                 continue
             result.append(line)

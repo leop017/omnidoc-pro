@@ -41,6 +41,12 @@ def _fenced_ranges(text: str) -> list[tuple[int, int]]:
         if open_at is None:
             open_at, open_char, open_len = m.start(), fence[0], len(fence)
         elif fence[0] == open_char and len(fence) >= open_len:
+            # A closing fence carries no info string (CommonMark; mirrors the
+            # cleaner's ``_code_mask``): "```py" inside an open block is
+            # content, not a closer.
+            eol = text.find("\n", m.end())
+            if text[m.end() : len(text) if eol < 0 else eol].strip():
+                continue
             ranges.append((open_at, m.end()))
             open_at = None
     if open_at is not None:
