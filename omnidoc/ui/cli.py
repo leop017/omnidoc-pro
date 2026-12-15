@@ -72,6 +72,7 @@ def _build_config(
     llm_provider: str = "",
     pdf_vision: bool = False,
     pdf_vision_max_pages: int = 50,
+    encoding: str = "",
 ) -> OmniDocConfig:
     cfg = OmniDocConfig(
         output_fmt=output_fmt,
@@ -89,7 +90,17 @@ def _build_config(
         llm_enabled, llm_base_url, llm_api_key, llm_model, llm_prompt, offline, llm_provider,
         pdf_vision, pdf_vision_max_pages,
     )
+    cfg.markitdown.charset = (encoding or "").strip()
     return cfg
+
+
+_OUTPUT_FMTS = ("md", "html", "json")
+
+
+def _normalize_output_fmt(value: str) -> str | None:
+    """Case-insensitive ``-f`` value, or None when it is not supported."""
+    fmt = (value or "").strip().lower()
+    return fmt if fmt in _OUTPUT_FMTS else None
 
 
 def _unique_cli_name(stem: str, ext: str, used: set[str]) -> str:
@@ -167,17 +178,25 @@ if typer is not None:
             help="用视觉模型转写 PDF 中没有文字层的页（扫描件）；需同时启用 --llm，并安装 vision 可选依赖",
         ),
         pdf_vision_max_pages: int = typer.Option(50, "--pdf-vision-max-pages", help="单个 PDF 最多转写的页数"),
+        encoding: str = typer.Option(
+            "", "--encoding",
+            help="文本文件（.csv/.txt/.md/.html 等）的编码，如 gbk；留空则自动识别（很短的非 UTF-8 文件可能识别错）",
+        ),
         output_dir: str = typer.Option("", "--output-dir", help="结果文件落地目录（深度引擎写盘）"),
         export_chunks: bool = typer.Option(False, "--export-chunks", help="把分块结果导出为 JSONL 文件"),
         json_out: bool = typer.Option(False, "--json", help="以 JSON 输出全部结果"),
         show_chunks: bool = typer.Option(False, "--show-chunks", help="同时打印分块内容"),
     ) -> None:
         """把一组文档 / URL 转成 RAG 友好的 Markdown（可选分块 + LLM 图像增强）。"""
+        fmt = _normalize_output_fmt(output_fmt)
+        if fmt is None:
+            typer.echo(f"❌ 不支持的输出格式：{output_fmt}（可选 {'/'.join(_OUTPUT_FMTS)}）")
+            raise typer.Exit(code=2)
         cfg = _build_config(
-            output_fmt, enhanced_md, not no_deep_first, not no_fallback,
+            fmt, enhanced_md, not no_deep_first, not no_fallback,
             chunk, chunk_strategy, chunk_size, chunk_overlap, chunk_max_size,
             offline, llm, llm_base_url, llm_api_key, llm_model, llm_prompt, llm_provider,
-            pdf_vision, pdf_vision_max_pages,
+            pdf_vision, pdf_vision_max_pages, encoding,
         )
         if pdf_vision and not llm and not offline:
             typer.echo("❌ --pdf-vision 需要同时启用 --llm 并配置模型")
@@ -185,6 +204,10 @@ if typer is not None:
         issues = cfg.chunking.validate_issues()
         if issues:
             typer.echo(f"❌ 分块参数校验失败：{'；'.join(issues)}")
+            raise typer.Exit(code=2)
+        encoding_issue = cfg.markitdown.charset_issue()
+        if encoding_issue:
+            typer.echo(f"❌ {encoding_issue}（--encoding）")
             raise typer.Exit(code=2)
         if output_dir:
             cfg.output_dir = output_dir

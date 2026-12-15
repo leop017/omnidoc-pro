@@ -54,6 +54,14 @@ _EXTRA_PRIVATE_NETS = (
 # garbage: when every real converter fails, MarkItDown 0.1.x echoes the raw
 # file bytes decoded as text instead of raising.
 _BINARY_ECHO_EXTS = {".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip"}
+# Local text formats an explicit ``markitdown.charset`` applies to. Other
+# files never get it: MarkItDown's plain-text converter accepts *any* stream
+# that carries a charset, so a PDF/Office file whose real converter fails
+# would otherwise be decoded as text instead of failing.
+_TEXT_EXTS = {
+    ".csv", ".tsv", ".txt", ".text", ".log", ".md", ".markdown", ".rst",
+    ".json", ".jsonl", ".xml", ".html", ".htm",
+}
 
 
 def _is_plain_text_echo(source: str, markdown: str) -> bool:
@@ -75,6 +83,41 @@ def _is_plain_text_echo(source: str, markdown: str) -> bool:
     except Exception:  # noqa: BLE001 - unreadable source: let the caller decide
         return False
     return markdown.strip() == raw.strip()
+
+
+def _convert_text_with_charset(md, source: str, charset: str) -> str:
+    """Convert a local text file decoded with the user-specified ``charset``.
+
+    The file is decoded here (strictly) and handed to MarkItDown as UTF-8.
+    Passing the charset to MarkItDown instead is not authoritative: when it
+    disagrees with MarkItDown's own guess, a failed decode silently falls
+    through to the guessed (possibly wrong) charset and yields garbled text.
+    """
+    import codecs
+    import os
+    from pathlib import Path
+
+    from markitdown import StreamInfo
+
+    # A UTF-8 BOM would otherwise end up as a stray U+FEFF in the first cell.
+    codec = "utf-8-sig" if codecs.lookup(charset).name == "utf-8" else charset
+    raw = Path(source).read_bytes()
+    try:
+        text = raw.decode(codec)
+    except UnicodeDecodeError as e:
+        raise ValueError(
+            f"按指定编码 {charset} 无法解码该文件（第 {e.start} 字节起），请确认文件的实际编码"
+        ) from None
+    result = md.convert_stream(
+        io.BytesIO(text.encode("utf-8")),
+        stream_info=StreamInfo(
+            extension=_ext(source),
+            charset="utf-8",
+            filename=os.path.basename(source),
+            local_path=source,
+        ),
+    )
+    return result.markdown if result else ""
 
 
 def _ext(source: str) -> str:
@@ -413,6 +456,9 @@ class MarkItDownEngine(EngineInterface):
                 io.BytesIO(html.encode("utf-8")), file_extension=".html", url=source
             )
             return result.markdown if result else ""
+        charset = str((config.get("markitdown") or {}).get("charset") or "").strip()
+        if charset and _ext(source) in _TEXT_EXTS:
+            return _convert_text_with_charset(md, source, charset)
         result = md.convert(source)
         return result.markdown if result else ""
 

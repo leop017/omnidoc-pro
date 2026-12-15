@@ -122,7 +122,12 @@ omnidoc convert data.xlsx --json
 
 # 离线模式：不调用任何 LLM（网页抓取与音频转写仍会联网）
 omnidoc convert slides.pptx --offline
+
+# 指定文本文件编码（.csv/.txt/.md/.html 等；很短的 GBK 文件自动识别可能出错）
+omnidoc convert 名单.csv --encoding gbk
 ```
+
+`-f` 只接受 `md` / `html` / `json`（不区分大小写），其他值直接报错退出。指定 `--encoding` 后，按该编码解码失败会报错，不会退回自动识别；该参数对 PDF、Office 等二进制文件和网页 URL 不生效。WebUI 的「文本文件编码」与库里的 `cfg.markitdown.charset` 是同一个设置。
 
 ### WebUI 使用
 
