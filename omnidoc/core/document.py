@@ -170,7 +170,7 @@ def safe_download_stem(source: str) -> str:
     # the extension, so such stems get a ``_`` prefix. Applied before the byte
     # cap, which keeps the head of the stem and so keeps the prefix.
     head = stem.split(".")[0].rstrip(" .")
-    if head.isascii() and head.upper() in _WINDOWS_RESERVED_STEMS:
+    if head.upper() in _WINDOWS_RESERVED_STEMS:
         stem = "_" + stem
     return _cap_stem_bytes(stem)
 
@@ -179,6 +179,9 @@ _WINDOWS_RESERVED_STEMS = frozenset(
     {"CON", "PRN", "AUX", "NUL"}
     | {f"COM{i}" for i in range(1, 10)}
     | {f"LPT{i}" for i in range(1, 10)}
+    # Windows also reserves COM/LPT followed by superscript 1-3 (U+00B9,
+    # U+00B2, U+00B3); ``str.upper()`` leaves those digits unchanged.
+    | {f"{dev}{sup}" for dev in ("COM", "LPT") for sup in "\u00b9\u00b2\u00b3"}
 )
 
 

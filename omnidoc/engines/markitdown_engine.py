@@ -363,10 +363,11 @@ def _sniff_meta_charset(data: bytes) -> str:
 
 # Legacy labels decoded the way browsers do (WHATWG Encoding Standard): the
 # GB2312/GBK family is decoded as GB18030 (a strict superset, so GBK-only
-# characters such as 镕 埇 喆 on a page labelled gb2312 are not lost) and
-# ISO-8859-1 / ASCII are decoded as windows-1252. Keys are raw labels Python
-# does not know plus the canonical Python codec names of the known ones
-# (``codecs.lookup(...).name``), so every Python alias of them is covered.
+# characters such as 镕 埇 喆 on a page labelled gb2312 are not lost), EUC-KR
+# as windows-949 (cp949), Shift_JIS as windows-31J (cp932) and ISO-8859-1 /
+# ASCII as windows-1252. Keys are raw labels Python does not know plus the
+# canonical Python codec names of the known ones (``codecs.lookup(...).name``),
+# so every Python alias of them is covered.
 _WEB_CHARSET_ALIASES = {
     # labels Python's codec registry does not know
     "x-gbk": "gb18030",
@@ -375,14 +376,30 @@ _WEB_CHARSET_ALIASES = {
     "csgb2312": "gb18030",
     "iso-ir-58": "gb18030",
     "csiso58gb231280": "gb18030",
+    "windows-949": "cp949",
+    "csksc56011987": "cp949",
+    "iso-ir-149": "cp949",
+    "ksc_5601": "cp949",
+    "ks_c_5601-1989": "cp949",
+    "windows-31j": "cp932",
+    "x-sjis": "cp932",
     # canonical Python names (gb2312, chinese, euc-cn, gbk, cp936, ...)
     "gb2312": "gb18030",
     "gbk": "gb18030",
+    # canonical Python names (euc-kr, euc_kr, ks_c_5601-1987, korean, ...)
+    "euc_kr": "cp949",
+    # canonical Python names (shift_jis, shift-jis, sjis, csshiftjis, ...)
+    "shift_jis": "cp932",
     # canonical Python names (iso-8859-1, latin1, l1, us-ascii, ascii, ...)
     "iso8859-1": "cp1252",
     "ascii": "cp1252",
 }
 _UTF16_CODECS = frozenset({"utf-16", "utf-16-le", "utf-16-be"})
+_UTF32_CODECS = frozenset({"utf-32", "utf-32-le", "utf-32-be"})
+# Text codecs Python knows that are not page encodings: ``undefined`` always
+# raises and ``idna`` / ``punycode`` raise with ``errors="replace"``. Such a
+# label counts as unknown, like one ``codecs.lookup`` rejects.
+_WEB_INVALID_CODECS = frozenset({"undefined", "idna", "punycode"})
 # WHATWG windows-1252: the five bytes cp1252 leaves undefined (0x81 0x8D 0x8F
 # 0x90 0x9D) map to the same-numbered C1 code points, exactly as ISO-8859-1
 # decoded them, instead of becoming U+FFFD.
@@ -396,9 +413,9 @@ def _web_charset(label: str, *, from_meta: bool) -> str:
 
     ``""`` means the label is empty, unknown, or not a text encoding, so the
     caller falls through to the next source (meta sniff, then UTF-8). A
-    ``<meta>``-declared UTF-16 label means UTF-8 (WHATWG: the page could not
-    have been parsed as ASCII to find that tag if it really were UTF-16); a
-    UTF-16 label from the HTTP header is honoured.
+    ``<meta>``-declared UTF-16 / UTF-32 label means UTF-8 (WHATWG: the page
+    could not have been parsed as ASCII to find that tag if it really were
+    UTF-16 / UTF-32); such a label from the HTTP header is honoured.
     """
     import codecs
 
@@ -414,7 +431,9 @@ def _web_charset(label: str, *, from_meta: bool) -> str:
     if not getattr(info, "_is_text_encoding", True):
         return ""
     name = info.name
-    if from_meta and name in _UTF16_CODECS:
+    if name in _WEB_INVALID_CODECS:
+        return ""
+    if from_meta and (name in _UTF16_CODECS or name in _UTF32_CODECS):
         return "utf-8"
     return _WEB_CHARSET_ALIASES.get(name, name)
 
@@ -422,13 +441,19 @@ def _web_charset(label: str, *, from_meta: bool) -> str:
 def _decode_web(data: bytes, ctype: str) -> str:
     """Decode a fetched page: BOM, then header charset, then ``<meta>``, then UTF-8.
 
-    A UTF-8 / UTF-16 byte-order mark wins over any declared charset and is
-    stripped (WHATWG BOM sniffing). Undecodable bytes become U+FFFD.
+    A UTF-8 / UTF-16 / UTF-32 byte-order mark wins over any declared charset
+    and is stripped (WHATWG BOM sniffing, plus UTF-32 as 0.3.15 decoded it).
+    Undecodable bytes become U+FFFD.
     """
     import codecs
 
     if data.startswith(codecs.BOM_UTF8):
         return data[3:].decode("utf-8", errors="replace")
+    # UTF-32 LE's BOM (FF FE 00 00) starts with UTF-16 LE's, so check it first.
+    if data.startswith(codecs.BOM_UTF32_LE):
+        return data[4:].decode("utf-32-le", errors="replace")
+    if data.startswith(codecs.BOM_UTF32_BE):
+        return data[4:].decode("utf-32-be", errors="replace")
     if data.startswith(codecs.BOM_UTF16_LE):
         return data[2:].decode("utf-16-le", errors="replace")
     if data.startswith(codecs.BOM_UTF16_BE):
@@ -441,10 +466,11 @@ def _decode_web(data: bytes, ctype: str) -> str:
     if charset == "cp1252":
         return codecs.charmap_decode(data, "replace", _WINDOWS_1252_TABLE)[0]
     # Every name returned by ``_web_charset`` passed ``codecs.lookup``; the
-    # guard only keeps the old "never abort on a codec name" contract.
+    # guard only keeps the old "never abort on a codec name" contract, also
+    # for a codec that rejects ``errors="replace"`` (UnicodeError).
     try:
         return data.decode(charset, errors="replace")
-    except LookupError:
+    except (LookupError, UnicodeError):
         return data.decode("utf-8", errors="replace")
 
 

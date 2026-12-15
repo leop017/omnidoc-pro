@@ -149,6 +149,15 @@ def _unique_cli_name(stem: str, ext: str, used: set[str]) -> str:
     return unique
 
 
+def _folder_result(source: str):
+    """ERROR result for a source that is a folder (folders are not supported)."""
+    from omnidoc.core.document import ConversionStatus, DocumentResult
+
+    result = DocumentResult(source=source, status=ConversionStatus.ERROR)
+    result.add_error(f"{source} 是文件夹，暂不支持，请拖入文件")
+    return result
+
+
 def _render(result, show_chunks: bool) -> str:
     """Human-readable rendering of a single :class:`DocumentResult`."""
     title = f"━━━ {result.source} "
@@ -248,7 +257,13 @@ if typer is not None:
         if output_dir:
             cfg.output_dir = output_dir
             os.makedirs(output_dir, exist_ok=True)
-        results = get_controller().convert_batch(list(sources), cfg)
+        # A folder (e.g. dropped on the exe) is not converted: it gets its own
+        # error result, like a missing file, and counts as failed. Order kept.
+        dirs = [os.path.isdir(s) for s in sources]
+        converted = iter(
+            get_controller().convert_batch([s for s, d in zip(sources, dirs) if not d], cfg)
+        )
+        results = [_folder_result(s) if d else next(converted) for s, d in zip(sources, dirs)]
         if export_chunks:
             from omnidoc.core.document import export_chunks_jsonl, safe_download_stem
 
@@ -341,8 +356,9 @@ def _inject_convert(argv: list[str]) -> bool:
 
     ``argv`` is ``sys.argv`` and is edited in place. A known subcommand or an
     option (``-...``) is never rewritten, even when a file of that name exists;
-    only an existing file / directory path as the first argument is. Returns
-    True when ``convert`` was inserted.
+    only an existing path as the first argument is. Only files are converted:
+    ``convert`` reports a folder as an unsupported, failed item. Returns True
+    when ``convert`` was inserted.
     """
     if len(argv) < 2:
         return False
