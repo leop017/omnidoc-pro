@@ -105,7 +105,7 @@ llm.pdf_vision 关闭？ ──是──▶ 原样返回（与 0.3.11 一致）
 
 ### 2.5 元数据与告警
 
-`result.document.metadata` 增加：
+`result.metadata`（结果级，`--json` 顶层输出，不复制进 chunk）增加：
 
 ```json
 {

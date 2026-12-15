@@ -293,6 +293,14 @@ def _run_bounded(
     return descs, failures
 
 
+def _is_url_source(source: str) -> bool:
+    return (source or "").lower().startswith(("http://", "https://"))
+
+
+def _is_remote_or_inline(url: str) -> bool:
+    return url.lower().startswith(("http://", "https://", "data:"))
+
+
 def _apply_descriptions(markdown: str, descs: list[str]) -> str:
     """Append a caption after each *empty-alt* image reference, in order.
 
@@ -337,6 +345,16 @@ class LlmEnhancer(EnhancerInterface):
         refs = _describeable_image_refs(result.markdown)
         if not refs:
             return result  # nothing to enrich (no image refs, or all already have alt text)
+        # A web page's image paths point at *this* machine's disk, never at
+        # the page's own files: only remote (http/https) and inline (data:)
+        # images are described for URL sources, so a page cannot make us read
+        # and send a local file. Skipped refs keep their slot (empty desc) so
+        # descriptions stay aligned with the refs in the Markdown.
+        allowed = [True] * len(refs)
+        if _is_url_source(result.source):
+            allowed = [_is_remote_or_inline(url) for _, url in refs]
+            if not any(allowed):
+                return result
 
         client = build_client(llm)
         if client is None:
@@ -344,7 +362,10 @@ class LlmEnhancer(EnhancerInterface):
             return result
 
         try:
-            descs, failures = _run_bounded(client, llm, refs)
+            sent = [r for r, ok in zip(refs, allowed) if ok]
+            got, failures = _run_bounded(client, llm, sent)
+            it = iter(got)
+            descs = [next(it) if ok else "" for ok in allowed]
             if failures and not any(descs):
                 result.add_warning(
                     "LLM 图像描述全部失败，保留原始 Markdown：" + "；".join(failures[:3])

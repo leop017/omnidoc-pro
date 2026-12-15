@@ -381,10 +381,11 @@ class MarkItDownEngine(EngineInterface):
                         if not result.markdown
                         else "转换结果为原始文件回显：所有转换器均失败（文件可能已损坏）"
                     )
-            result.document = Document(
-                text=result.markdown,
-                metadata={"pdf_vision": vision_meta} if vision_meta else {},
-            )
+            # Result-level, like the Deep Engine's metadata: ``to_dict`` exports
+            # it, and chunks do not copy it (their metadata stays flat).
+            if vision_meta:
+                result.metadata["pdf_vision"] = vision_meta
+            result.document = Document(text=result.markdown)
         except Exception as e:  # noqa: BLE001 - breadth engine already degrades softly
             result.status = ConversionStatus.ERROR
             result.add_error(f"{type(e).__name__}: {e}")

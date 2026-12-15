@@ -202,7 +202,7 @@ class TestEngine:
         g = md.index("Gamma page three")
         assert a < v < t < g
         assert "\f" not in md
-        meta = res.document.metadata["pdf_vision"]
+        meta = res.metadata["pdf_vision"]
         assert meta["pages_total"] == 3
         assert meta["pages_transcribed"] == [2]
         assert meta["pages_failed"] == [] and meta["pages_skipped"] == []
@@ -216,7 +216,7 @@ class TestEngine:
         assert len(fake.calls) == 3
         positions = [res.markdown.index(f"<!-- omnidoc:vision page={n} -->") for n in (1, 2, 3)]
         assert positions == sorted(positions)
-        assert res.document.metadata["pdf_vision"]["pages_transcribed"] == [1, 2, 3]
+        assert res.metadata["pdf_vision"]["pages_transcribed"] == [1, 2, 3]
 
     def test_custom_prompt_and_timeout_are_used(self, scan_pdf, fake):
         MarkItDownEngine().convert_document(scan_pdf, _config(pdf_vision_prompt="只要原文", timeout=90.0))
@@ -232,13 +232,13 @@ class TestEngine:
         res = MarkItDownEngine().convert_document(scan_pdf, _config())
         assert res.status == ConversionStatus.ERROR
         assert any("PDF 视觉转写失败" in w and "does not accept images" in w for w in res.warnings)
-        assert res.document.metadata["pdf_vision"]["pages_failed"] == [1, 2, 3]
+        assert res.metadata["pdf_vision"]["pages_failed"] == [1, 2, 3]
 
     def test_max_pages_caps_calls(self, scan_pdf, fake):
         res = MarkItDownEngine().convert_document(scan_pdf, _config(pdf_vision_max_pages=1))
         assert len(fake.calls) == 1
         assert any("已跳过第 2、3 页" in w for w in res.warnings)
-        assert res.document.metadata["pdf_vision"]["pages_skipped"] == [2, 3]
+        assert res.metadata["pdf_vision"]["pages_skipped"] == [2, 3]
 
     def test_text_only_pdf_is_untouched(self, text_pdf, fake):
         plain = MarkItDownEngine().convert_document(text_pdf, OmniDocConfig().to_engine_kwargs())
