@@ -116,12 +116,18 @@ class ConversionController:
             chain = chain[:1]
 
         last: DocumentResult | None = None
+        # Why each earlier engine in the chain failed. The result that is
+        # finally returned comes from a later engine, so without this the
+        # first engine's (usually more specific) error would be lost.
+        failures: list[str] = []
         for idx, engine in enumerate(chain):
             if not engine.available():
                 last = DocumentResult(
                     source=source, engine=engine.name, status=ConversionStatus.ERROR
                 )
-                last.add_warning(f"engine '{engine.name}' unavailable (dependencies not importable)")
+                reason = f"engine '{engine.name}' unavailable (dependencies not importable)"
+                last.add_warning(reason)
+                failures.append(reason)
                 continue
             try:
                 result = engine.convert_document(source, cfg)
@@ -141,13 +147,28 @@ class ConversionController:
                     result.fallback_used = True
                     if result.status == ConversionStatus.OK:
                         result.status = ConversionStatus.DEGRADED
+                    for reason in failures:
+                        result.add_warning(reason)
                     result.add_warning(f"fell back to engine '{engine.name}'")
                 return result
+            failures.append(_failure_reason(engine.name, result))
 
         if last is None:
             last = DocumentResult(source=source, status=ConversionStatus.ERROR)
             last.add_error("no engine available for this source")
+            return last
+        # Every engine failed: ``last`` already carries its own error; keep
+        # the earlier engines' reasons too (its own entry is the final one).
+        for reason in failures[:-1]:
+            if reason not in last.warnings:
+                last.add_warning(reason)
         return last
+
+
+def _failure_reason(engine_name: str, result: DocumentResult) -> str:
+    """One-line summary of why an engine's result counts as a failure."""
+    detail = "; ".join(result.errors) or "; ".join(result.warnings) or "unknown error"
+    return f"engine '{engine_name}' failed: {detail}"
 
 
 def get_controller(

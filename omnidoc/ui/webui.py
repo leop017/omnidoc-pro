@@ -15,7 +15,7 @@ from typing import Any
 import gradio as gr
 
 from omnidoc.ai import test_llm_connection
-from omnidoc.core.config import ChunkingSettings, OmniDocConfig
+from omnidoc.core.config import ChunkingSettings, MarkItDownSettings, OmniDocConfig
 from omnidoc.core.document import safe_download_stem
 
 
@@ -141,6 +141,7 @@ def _build_config(
     llm_prompt: str,
     llm_provider: str = "",
     pdf_vision: bool = False,
+    encoding: str = "",
 ) -> OmniDocConfig:
     cfg = OmniDocConfig(
         output_fmt=output_fmt,
@@ -161,6 +162,7 @@ def _build_config(
     cfg.llm.prompt = llm_prompt or ""
     cfg.llm.provider = llm_provider or os.environ.get("OMNIDOC_LLM_PROVIDER", "openai")
     cfg.llm.pdf_vision = bool(pdf_vision)
+    cfg.markitdown.charset = (encoding or "").strip()
     return cfg
 
 
@@ -244,6 +246,7 @@ def _on_convert(
     llm_prompt,
     llm_provider="",
     pdf_vision=False,
+    encoding="",
 ):
     """Convert every uploaded file / URL via the controller (batch-safe)."""
     # gr.File(type="filepath") hands the callback plain path *strings*;
@@ -278,6 +281,9 @@ def _on_convert(
         return f"❌ 分块参数校验失败：{issue}", "校验失败", "—", None
     if pdf_vision and not llm_enabled and not offline_mode:
         return "❌ 扫描版 PDF 转写需要先勾选“使用 LLM 描述图片”并配置模型", "校验失败", "—", None
+    encoding_issue = MarkItDownSettings(charset=(encoding or "").strip()).charset_issue()
+    if encoding_issue:
+        return f"❌ {encoding_issue}", "校验失败", "—", None
 
     from omnidoc import get_controller
 
@@ -285,7 +291,7 @@ def _on_convert(
         output_fmt, enhanced_md, deep_first, allow_fallback,
         chunking_enabled, chunk_strategy, chunk_size, chunk_overlap, chunk_max_size,
         offline_mode, llm_enabled, llm_base_url, llm_api_key, llm_model, llm_prompt, llm_provider,
-        pdf_vision,
+        pdf_vision, encoding,
     )
     out_dir = tempfile.mkdtemp(prefix="omnidoc_webui_")
     cfg.output_dir = out_dir
@@ -354,6 +360,12 @@ def build_app() -> gr.Blocks:
                     chunk_size = gr.Number(512, label="chunk_size（fixed/sentence 为字符，token 为 token 数）", precision=0)
                     chunk_overlap = gr.Number(64, label="chunk_overlap（相邻块重叠，字符或 token）", precision=0)
                     chunk_max_size = gr.Number(0, label="chunk_max_size（markdown 策略上限，0=不切分）", precision=0)
+                    encoding = gr.Textbox(
+                        "",
+                        label="文本文件编码（可选，如 gbk）",
+                        placeholder="留空自动识别",
+                        info="只对 .csv/.txt/.md/.html 等文本文件生效；很短的非 UTF-8 文件自动识别可能出错",
+                    )
                 with gr.Accordion("🔗 LLM 图像描述（可选）", open=False):
                     llm_enabled = gr.Checkbox(False, label="使用 LLM 描述图片")
                     llm_base_url = gr.Textbox(placeholder="https://api.openai.com/v1", label="Base URL")
@@ -390,7 +402,7 @@ def build_app() -> gr.Blocks:
                 chunking_enabled, chunk_strategy, chunk_size, chunk_overlap,
                 chunk_max_size,
                 offline_mode, llm_enabled, llm_base_url, llm_api_key, llm_model, llm_prompt,
-                llm_provider, pdf_vision],
+                llm_provider, pdf_vision, encoding],
         outputs=[md_out, status_box, count_box, file_out],
     )
     return app

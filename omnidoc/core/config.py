@@ -79,10 +79,30 @@ class MarkItDownSettings(BaseModel):
 
     pdf_limits: dict[str, Any] = Field(default_factory=dict)
     archive_limits: dict[str, Any] = Field(default_factory=dict)
+    # Text encoding of local text files (.csv/.txt/.md/.html/...), e.g.
+    # "gbk". Empty = MarkItDown's automatic detection, which can misjudge
+    # very short non-UTF-8 files. Binary formats and URLs ignore it.
+    charset: str = ""
+
+    def charset_issue(self) -> str | None:
+        """Problem with ``charset`` (None = empty or a known codec)."""
+        name = self.charset.strip()
+        if not name:
+            return None
+        import codecs
+
+        try:
+            codecs.lookup(name)
+        except LookupError:
+            return f"未知的文本编码：{name}"
+        return None
 
     def validate_issues(self) -> list[str]:
-        """Human-readable problems with the limits (empty list = valid)."""
+        """Human-readable problems with the settings (empty list = valid)."""
         issues: list[str] = []
+        charset_issue = self.charset_issue()
+        if charset_issue:
+            issues.append(charset_issue)
         try:
             from markitdown import ArchiveLimits, PdfLimits
         except ImportError:  # MarkItDown not installed / older than 0.1.10

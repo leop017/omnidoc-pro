@@ -9,7 +9,7 @@
 <p>
   <a href="https://pypi.org/project/omnidoc-pro/"><img alt="PyPI 版本" src="https://img.shields.io/pypi/v/omnidoc-pro?label=PyPI&color=blueviolet"></a>
   <img alt="Python 版本" src="https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blueviolet">
-  <img alt="测试" src="https://img.shields.io/badge/tests-523%20passed-rgb:4c1,1f6,1d4">
+  <img alt="测试" src="https://img.shields.io/badge/tests-544%20passed-rgb:4c1,1f6,1d4">
   <a href="./LICENSE"><img alt="许可" src="https://img.shields.io/badge/license-GPL%20v3%20%7C%20Commercial-rgb:4c1,1f6,1d4"></a>
 </p>
 <p>
@@ -122,7 +122,12 @@ omnidoc convert data.xlsx --json
 
 # 离线模式：不调用任何 LLM（网页抓取与音频转写仍会联网）
 omnidoc convert slides.pptx --offline
+
+# 指定文本文件编码（.csv/.txt/.md/.html 等；很短的 GBK 文件自动识别可能出错）
+omnidoc convert 名单.csv --encoding gbk
 ```
+
+`-f` 只接受 `md` / `html` / `json`（不区分大小写），其他值直接报错退出。指定 `--encoding` 后，按该编码解码失败会报错，不会退回自动识别；该参数对 PDF、Office 等二进制文件和网页 URL 不生效。WebUI 的「文本文件编码」与库里的 `cfg.markitdown.charset` 是同一个设置。
 
 ### WebUI 使用
 
@@ -305,7 +310,7 @@ git push origin vX.Y.Z
 
 ## 📊 版本
 
-当前版本 **0.3.14** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
+当前版本 **0.3.15** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
 
 ## 👤 致谢
 
