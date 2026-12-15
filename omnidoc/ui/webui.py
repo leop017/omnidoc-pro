@@ -348,7 +348,7 @@ def build_app() -> gr.Blocks:
                     enhanced_md = gr.Checkbox(False, label="增强 Markdown（经 HTML 构建器）")
                     deep_first = gr.Checkbox(True, label="Word/Excel 优先走深度引擎")
                     allow_fallback = gr.Checkbox(True, label="失败时降级到 MarkItDown")
-                    offline_mode = gr.Checkbox(False, label="离线模式（跳过 LLM 增强）")
+                    offline_mode = gr.Checkbox(False, label="离线模式（跳过 LLM 增强；网页抓取与音频转写仍会联网）")
                     chunking_enabled = gr.Checkbox(False, label="启用 RAG 分块")
                     chunk_strategy = gr.Radio(["fixed", "sentence", "markdown", "token"], value="fixed", label="分块策略")
                     chunk_size = gr.Number(512, label="chunk_size（fixed/sentence 为字符，token 为 token 数）", precision=0)

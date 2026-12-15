@@ -37,6 +37,11 @@ _UNPARSEABLE_EXTS = {".doc"}
 _MAX_REDIRECTS = 10
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _FETCH_TIMEOUT = 30.0
+# Upper bound on a fetched page's body *after* content decoding (gzip/deflate
+# are decoded by urllib3), so neither a huge page nor a compression bomb can
+# exhaust memory.
+_MAX_FETCH_BYTES = 100 * 1024 * 1024
+_FETCH_CHUNK = 64 * 1024
 # Max distinct validated addresses tried when the first cannot connect.
 _MAX_IP_ATTEMPTS = 3
 # Networks the stdlib ``ipaddress`` flags miss but that must never be
@@ -199,9 +204,40 @@ def _fetch_via_ip(url: str, ip: str, timeout: float):
     else:
         pool = urllib3.HTTPConnectionPool(ip, port, **pool_kwargs)
     try:
-        return pool.urlopen("GET", target, headers=headers, redirect=False, preload_content=True)
+        resp = pool.urlopen("GET", target, headers=headers, redirect=False, preload_content=False)
+        try:
+            body = _read_capped(resp)
+        finally:
+            resp.release_conn()
+        return _FetchedResponse(resp.status, resp.headers, body)
     finally:
         pool.close()
+
+
+class _FetchedResponse:
+    """The parts of a urllib3 response the caller uses, with the body read."""
+
+    __slots__ = ("status", "headers", "data")
+
+    def __init__(self, status: int, headers, data: bytes):
+        self.status = status
+        self.headers = headers
+        self.data = data
+
+
+def _read_capped(resp, limit: int | None = None) -> bytes:
+    """Read the decoded body, refusing more than ``limit`` bytes (default ``_MAX_FETCH_BYTES``)."""
+    limit = _MAX_FETCH_BYTES if limit is None else limit
+    too_big = f"网页内容超过 {limit // (1024 * 1024)} MB 上限，已停止抓取"
+    length = resp.headers.get("Content-Length", "")
+    if length.isdigit() and int(length) > limit:
+        raise ValueError(too_big)
+    buf = bytearray()
+    for chunk in resp.stream(_FETCH_CHUNK, decode_content=True):
+        buf += chunk
+        if len(buf) > limit:
+            raise ValueError(too_big)
+    return bytes(buf)
 
 
 def _fetch_first_reachable(url: str, ips, timeout: float):

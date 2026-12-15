@@ -155,7 +155,7 @@ if typer is not None:
         chunk_size: int = typer.Option(512, "--chunk-size", help="分块大小（fixed/sentence 为字符，token 为 token 数）"),
         chunk_overlap: int = typer.Option(64, "--chunk-overlap", help="分块重叠（fixed/sentence 为字符，token 为 token 数）"),
         chunk_max_size: int = typer.Option(0, "--chunk-max-size", help="markdown 策略下单子树最大字符数，0=不切分"),
-        offline: bool = typer.Option(False, "--offline", help="离线模式，跳过 LLM 增强"),
+        offline: bool = typer.Option(False, "--offline", help="离线模式：跳过 LLM 增强（网页抓取与音频转写仍会联网）"),
         llm: bool = typer.Option(False, "--llm", help="启用 LLM 图像描述"),
         llm_base_url: str = typer.Option("", "--llm-base-url", help="LLM Base URL（或 env OMNIDOC_LLM_BASE_URL）"),
         llm_provider: str = typer.Option("openai", "--llm-provider", help="LLM 提供商 openai/ollama（或 env OMNIDOC_LLM_PROVIDER）"),

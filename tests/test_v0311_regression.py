@@ -149,7 +149,9 @@ class TestUserinfo:
 
             def urlopen(self, method, target, headers=None, **k):
                 captured.update(headers or {})
-                return mock.Mock(status=200)
+                resp = mock.Mock(status=200, headers={})
+                resp.stream.return_value = iter([b""])
+                return resp
 
             def close(self):
                 pass
