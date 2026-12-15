@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class LlmSettings(BaseModel):
@@ -135,6 +135,18 @@ _CHUNK_STRATEGY_ALIASES = {
 }
 
 
+def _canonical_chunk_strategy(value: Any) -> Any:
+    """Map a known alias (any case) to its canonical name; leave others as-is.
+
+    Unknown values pass through untouched so the existing checks (the
+    ``Literal`` on construction, :meth:`ChunkingSettings.validate_issues` for
+    assigned values) still report them the same way.
+    """
+    if isinstance(value, str):
+        return _CHUNK_STRATEGY_ALIASES.get(value.lower(), value)
+    return value
+
+
 class ChunkingSettings(BaseModel):
     """Settings for the RAG chunkers (fixed / sentence / markdown / token)."""
 
@@ -144,6 +156,20 @@ class ChunkingSettings(BaseModel):
     chunk_overlap: int = 64
     encoding: str = "cl100k_base"    # tiktoken encoding for the token strategy
     max_chunk_size: int = 0          # >0 only caps the markdown chunker's split
+
+    # Store the canonical name (``"md"`` → ``"markdown"``) both on construction
+    # and on attribute assignment (CLI / WebUI assign ``cfg.chunking.strategy``
+    # directly), so a dumped config always reloads and consumers that compare
+    # against canonical names see one spelling.
+    @field_validator("strategy", mode="before")
+    @classmethod
+    def _canonicalize_strategy(cls, value: Any) -> Any:
+        return _canonical_chunk_strategy(value)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name == "strategy":
+            value = _canonical_chunk_strategy(value)
+        super().__setattr__(name, value)
 
     def validate_issues(self) -> list[str]:
         """Mirror the chunker-side ValueError rules as human-readable strings.

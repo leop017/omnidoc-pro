@@ -170,7 +170,8 @@ def test_u4_cli_chunking_off_and_alias_not_blocked(monkeypatch):
     assert out.exit_code != 2
     out = CliRunner().invoke(cli.app, ["convert", "--chunk", "--chunk-strategy", "MD", "a.txt"])
     assert out.exit_code != 2
-    assert calls == ["bogus", "MD"]
+    # Aliases are stored canonicalised (round-4 fix); unknown values pass through.
+    assert calls == ["bogus", "markdown"]
 
 
 # ── U7: non-text codecs rejected as --encoding ───────────────────
