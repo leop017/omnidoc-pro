@@ -307,13 +307,45 @@ def _resolve_relative_image(url: str, source: str) -> str:
     Only for *local* sources (the caller never uses it for URL sources).
     Remote / inline / absolute refs, and relative refs with no matching file
     next to the source, are returned unchanged (the previous behaviour).
+
+    When the literal path is not a file, the ref is retried as a URL path:
+    percent-decoded, without ``?query`` / ``#fragment`` (``my%20img.png``,
+    ``a.png?v=2``). That decoded path must stay inside the source file's
+    folder once resolved, so ``..%2f..%2fsecret.png`` / ``%2e%2e/x.png``
+    (or an encoded absolute path) cannot reach files outside it.
     """
     if not url or not source or _is_remote_or_inline(url) or os.path.isabs(url):
         return url
     from pathlib import Path
+    from urllib.parse import unquote, urlsplit
 
-    candidate = Path(source).parent / url
-    return str(candidate) if candidate.is_file() else url
+    base = Path(source).parent
+    candidate = base / url
+    if candidate.is_file():
+        return str(candidate)
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    if parts.scheme or parts.netloc:
+        return url
+    decoded = unquote(parts.path)
+    if not decoded or decoded == url:
+        return url
+    candidate = base / decoded
+    if not _inside_dir(candidate, base) or not candidate.is_file():
+        return url
+    return str(candidate)
+
+
+def _inside_dir(path, directory) -> bool:
+    """True when ``path`` resolves (symlinks included) to a location inside ``directory``."""
+    try:
+        real_dir = os.path.realpath(directory)
+        real = os.path.realpath(path)
+        return os.path.commonpath([real_dir, real]) == real_dir and real != real_dir
+    except ValueError:  # different drives on Windows
+        return False
 
 
 def _apply_descriptions(markdown: str, descs: list[str]) -> str:

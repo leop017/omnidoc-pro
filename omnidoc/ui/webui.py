@@ -16,7 +16,7 @@ import gradio as gr
 
 from omnidoc.ai import test_llm_connection
 from omnidoc.core.config import ChunkingSettings, MarkItDownSettings, OmniDocConfig
-from omnidoc.core.document import ConversionStatus, safe_download_stem
+from omnidoc.core.document import ConversionStatus, output_name_key, safe_download_stem
 
 
 def _theme_kwargs() -> dict[str, Any]:
@@ -184,18 +184,19 @@ def _unique_download_name(source: str, ext: str, used: set[str]) -> str:
     otherwise write the same download file, silently losing the first
     result's content. The numeric suffix lands on the source stem
     (``report_1.chunks.jsonl``), since ``ext`` (e.g. ``chunks.jsonl``) may
-    itself contain dots and must stay intact.
+    itself contain dots and must stay intact. ``used`` holds
+    :func:`output_name_key` keys, so names differing only by case collide.
     """
     stem = safe_download_stem(source)
     base = f"{stem}.{ext}"
-    if base not in used:
-        used.add(base)
+    if output_name_key(base) not in used:
+        used.add(output_name_key(base))
         return base
     n = 1
-    while f"{stem}_{n}.{ext}" in used:
+    while output_name_key(f"{stem}_{n}.{ext}") in used:
         n += 1
     unique = f"{stem}_{n}.{ext}"
-    used.add(unique)
+    used.add(output_name_key(unique))
     return unique
 
 
@@ -213,11 +214,11 @@ def _write_downloads(results, out_dir: str, used: set[str]) -> list[str]:
     for r in results:
         if r.status == ConversionStatus.ERROR:
             for p in r.output_paths:
-                used.add(os.path.basename(p))
+                used.add(output_name_key(os.path.basename(p)))
             continue
         if r.output_paths:
             for p in r.output_paths:
-                used.add(os.path.basename(p))
+                used.add(output_name_key(os.path.basename(p)))
             paths.extend(r.output_paths)
         elif r.markdown:
             target = os.path.join(out_dir, _unique_download_name(r.source, "md", used))

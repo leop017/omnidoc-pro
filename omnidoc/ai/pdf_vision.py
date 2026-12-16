@@ -75,7 +75,10 @@ def _render_data_uri(pdf: Any, index: int, dpi: int) -> str:
 def _strip_fence(text: str) -> str:
     text = (text or "").strip()
     m = _FENCE_RE.match(text)
-    return m.group(1).strip() if m else text
+    # Only one wrapper fence: an inner fence line means the answer is several blocks.
+    if not m or re.search(r"^\s*```", m.group(1), re.MULTILINE):
+        return text
+    return m.group(1).strip()
 
 
 def _transcribe_one(client: Any, llm: dict[str, Any], data_uri: str) -> str:

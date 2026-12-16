@@ -74,21 +74,111 @@ def _is_plain_text_echo(source: str, markdown: str) -> bool:
     records a real failure instead of a DEGRADED ``success=True``. Text
     formats (.txt/.csv/...) convert through that same converter legitimately,
     so they are excluded.
+
+    Semantics: the file decoded as UTF-8 (``errors="replace"``) equals
+    ``markdown`` after both have CRLF / CR normalised to LF and surrounding
+    whitespace stripped. The file is never loaded whole: a length bound
+    rejects most real conversions after reading at most 8 KiB, and otherwise
+    the file is compared in 1 MiB pieces, stopping at the first difference.
     """
     if _ext(source) not in _BINARY_ECHO_EXTS:
         return False
+    target = _norm_newlines(markdown).strip()
     try:
-        from pathlib import Path
-
-        raw = Path(source).read_bytes().decode("utf-8", errors="replace")
+        if _echo_length_rules_out(source, len(target)):
+            return False
+        return _stream_equals_normalized(source, target)
     except Exception:  # noqa: BLE001 - unreadable source: let the caller decide
         return False
-    # Normalise line endings on both sides: a CRLF/CR file echoed through a
-    # text-mode path must still be recognised as an echo.
-    def _norm(text: str) -> str:
-        return text.replace("\r\n", "\n").replace("\r", "\n").strip()
 
-    return _norm(markdown) == _norm(raw)
+
+_ECHO_CHUNK = 1024 * 1024
+_ECHO_EDGE = 4096
+# Bytes that ``str.isspace`` treats as whitespace when decoded on their own
+# (\t \n \v \f \r, the \x1c-\x1f separators and space).
+_ASCII_SPACE_BYTES = frozenset(b"\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f ")
+
+
+def _norm_newlines(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _echo_length_rules_out(source: str, target_len: int) -> bool:
+    """True when the file is provably too long to normalise to ``target_len`` chars.
+
+    UTF-8 decoding (with replacement) turns at most 4 bytes into one
+    character and newline normalisation at most 2 into one, so a file whose
+    non-whitespace core spans ``n`` bytes normalises to at least ``n / 4``
+    characters. Only ASCII whitespace at either end is trimmed from the core;
+    a non-ASCII byte next to it might start or end a Unicode space, so the
+    bound is not used then (the full comparison decides instead).
+    """
+    import os
+
+    size = os.path.getsize(source)
+    if target_len * 4 >= size:
+        return False
+    with open(source, "rb") as f:
+        head = f.read(_ECHO_EDGE)
+        f.seek(max(0, size - _ECHO_EDGE))
+        tail = f.read()
+    lead = 0
+    while lead < len(head) and head[lead] in _ASCII_SPACE_BYTES:
+        lead += 1
+    trail = 0
+    while trail < len(tail) and tail[-1 - trail] in _ASCII_SPACE_BYTES:
+        trail += 1
+    if lead == len(head) or trail == len(tail):
+        return False  # whitespace run longer than the window: compare fully
+    if head[lead] >= 0x80 or tail[-1 - trail] >= 0x80:
+        return False  # might be a Unicode space that strip() would remove
+    return target_len * 4 < size - lead - trail
+
+
+def _iter_normalized_text(source: str):
+    """Yield the file decoded as UTF-8 (replace) with CRLF / CR -> LF, piece by piece.
+
+    Identical, once joined, to ``_norm_newlines(read_bytes().decode("utf-8",
+    errors="replace"))``; a CR at the end of a piece is held back so a CRLF
+    split across two pieces still becomes one LF.
+    """
+    import codecs
+
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    carry = ""
+    with open(source, "rb") as f:
+        while True:
+            data = f.read(_ECHO_CHUNK)
+            final = not data
+            text = carry + decoder.decode(data, final=final)
+            carry = ""
+            if not final and text.endswith("\r"):
+                text, carry = text[:-1], "\r"
+            yield _norm_newlines(text)
+            if final:
+                return
+
+
+def _stream_equals_normalized(source: str, target: str) -> bool:
+    """``_norm_newlines(decoded file).strip() == target``, without loading the file."""
+    pos = 0
+    started = False
+    for piece in _iter_normalized_text(source):
+        if not started:
+            piece = piece.lstrip()
+            if not piece:
+                continue
+            started = True
+        if pos < len(target):
+            n = min(len(piece), len(target) - pos)
+            if piece[:n] != target[pos : pos + n]:
+                return False
+            pos += n
+            piece = piece[n:]
+        # Past the end of ``target`` only (trailing) whitespace may remain.
+        if piece and not piece.isspace():
+            return False
+    return pos == len(target)
 
 
 def _convert_text_with_charset(md, source: str, charset: str) -> str:

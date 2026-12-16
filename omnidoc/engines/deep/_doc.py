@@ -46,10 +46,10 @@ class DocBuilder:
             )
         elif output_fmt == "md":
             if enhanced_md:
-                wrapped = f"<pre>\n{html_mod.escape(text)}\n</pre>"
+                wrapped = f"<pre>\n{html_mod.escape(text, quote=False)}\n</pre>"
                 content = html_to_md(wrapped)
             else:
-                content = html_mod.escape(text)
+                content = html_mod.escape(text, quote=False)
             content = f"<!-- source: {source_name} | format: doc -->\n\n{content}"
         elif output_fmt == "json":
             content = {"source": source_name, "content": text}
