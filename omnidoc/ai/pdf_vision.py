@@ -72,10 +72,47 @@ def _render_data_uri(pdf: Any, index: int, dpi: int) -> str:
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
+_OPEN_FENCE_RE = re.compile(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})")
+
+
 def _strip_fence(text: str) -> str:
+    """Strip ONE fence wrapping the whole answer (```` ```markdown ... ``` ````).
+
+    The opener's closer is found with CommonMark pairing: inner fences
+    (indented up to 3 spaces, ````` ``` ````` or ``~~~``) open and close in
+    pairs, and a closer uses the same character, is at least as long as its
+    opener and has no info string. Only when the wrapper's closer is the
+    last line is it stripped; two independent blocks at the start and end
+    (the first block's bare ````` ``` ````` closes the "wrapper" early) stay intact.
+
+    CRLF answers are paired on their lines without the ``\r`` (the returned
+    body keeps its line endings), and the final closer may be indented as the
+    old regex allowed (``\t```` ``), as long as no inner fence is still open.
+    """
     text = (text or "").strip()
-    m = _FENCE_RE.match(text)
-    return m.group(1).strip() if m else text
+    if not _FENCE_RE.match(text):
+        return text
+    lines = text.split("\n")
+    probe = [ln[:-1] if ln.endswith("\r") else ln for ln in lines]
+    last = len(lines) - 1
+    outer = re.match(r"`+", probe[0]).group(0)
+    inner: Optional[str] = None
+    for i in range(1, len(lines)):
+        line = probe[i]
+        if inner is not None:
+            if re.match(rf"^ {{0,3}}{re.escape(inner[0])}{{{len(inner)},}}[ \t]*$", line):
+                inner = None
+            continue
+        if re.match(rf"^ {{0,3}}`{{{len(outer)},}}[ \t]*$", line) or (
+            i == last and re.match(rf"^\s*`{{{len(outer)},}}\s*$", line)
+        ):
+            if i != last:
+                return text
+            return "\n".join(lines[1:i]).strip()
+        m = _OPEN_FENCE_RE.match(line)
+        if m:
+            inner = m.group(1)
+    return text
 
 
 def _transcribe_one(client: Any, llm: dict[str, Any], data_uri: str) -> str:

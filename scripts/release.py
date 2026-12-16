@@ -167,10 +167,10 @@ def cmd_pypi(args: argparse.Namespace) -> None:
     ensure_twine()
     files = require_dist_artifacts()
     args_ = [sys.executable, "-m", "twine", "upload",
-             "-u", username, "-p", token,
              "--repository-url", url] + [str(f) for f in files]
     print("[pypi] 目标: 正式 PyPI")
-    sh(args_)
+    # Credentials via env: argv would leak into CalledProcessError / ps.
+    sh(args_, env=dict(os.environ, TWINE_USERNAME=username, TWINE_PASSWORD=token))
     print(f"[pypi] 上传完成: {[f.name for f in files]}")
 
 

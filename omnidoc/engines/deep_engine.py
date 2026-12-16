@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 from typing import Any, Optional
 
-from omnidoc.core.document import ConversionStatus, Document, DocumentResult
+from omnidoc.core.document import ConversionStatus, Document, DocumentResult, output_name_key
 from omnidoc.core.interfaces import EngineInterface
 
 _SUPPORTED = {".docx", ".xls", ".xlsx", ".doc"}
@@ -257,20 +257,21 @@ class DeepEngine(EngineInterface):
         Two same-stem sources in one batch would otherwise write the same
         output file, silently overwriting the first result. ``used`` is the
         batch-scoped registry seeded by the controller (``None`` disables
-        claiming for single-source conversions).
+        claiming for single-source conversions). It holds
+        :func:`output_name_key` keys, so names differing only by case collide.
         """
         candidate = _fit_filename(*os.path.splitext(candidate))
         if used is None:
             return candidate
-        if candidate not in used:
-            used.add(candidate)
+        if output_name_key(candidate) not in used:
+            used.add(output_name_key(candidate))
             return candidate
         stem, ext = os.path.splitext(candidate)
         n = 1
-        while _fit_filename(stem, f"_{n}{ext}") in used:
+        while output_name_key(_fit_filename(stem, f"_{n}{ext}")) in used:
             n += 1
         unique = _fit_filename(stem, f"_{n}{ext}")
-        used.add(unique)
+        used.add(output_name_key(unique))
         return unique
 
     @staticmethod

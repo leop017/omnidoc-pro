@@ -138,6 +138,8 @@ omnidoc webui --port 7860
 # 浏览器自动打开 http://127.0.0.1:7860
 ```
 
+**开了系统代理（Windows）**：启动 WebUI 时，OmniDoc 会先把系统代理设置导出为 `HTTP_PROXY` / `HTTPS_PROXY`，再把 `localhost,127.0.0.1,::1` 加进 `NO_PROXY` / `no_proxy`。这样本机地址不走代理，Gradio 启动不会报 502，LLM 请求仍然走系统代理。你自己设置过的代理环境变量（不分大小写）会原样保留，以你的为准；`NO_PROXY` 里已有的条目也会保留。其他系统上，只在设置了代理环境变量时才补充 `NO_PROXY`。加了 `--share` 时不导出系统代理：Gradio 的分享隧道（frpc 子进程）会继承这些环境变量并改走代理，socks 代理或只放行 443 的公司代理下会连不上；这时 frpc 和以前一样直连，LLM 请求照常读取系统代理（`--share` 模式下 Gradio 不会因为本机地址 502 而中止启动）。
+
 ### Python API
 
 ```python
@@ -160,40 +162,79 @@ for chunk in result.chunks:
 
 ### 输出示例
 
-转换一个 Excel 文件（`sales_2025.xlsx`，含两个 Sheet）并分块后的 Markdown 输出：
+`sales_2025.xlsx` 含两个工作表：「销售汇总」（部门 / 金额 / 状态，3 行）和「明细」（客户 / 订单号 / 金额 / 备注，2 行）。`omnidoc convert sales_2025.xlsx -f md` 输出的 Markdown（终端里正文前还有一行文件名和一行 `引擎=… · 状态=… · 耗时=…`）：
 
 ````markdown
-<!-- source: sales_2025.xlsx | 2 sheets | 14 rows total -->
-## Sheet: 销售汇总
+<!-- source: sales_2025.xlsx | sheet: 销售汇总 | rows: 3 | cols: 3 -->
 
 | 部门 | 金额 | 状态 |
-|------|------|------|
-| 华东 | ¥1,234.00 | 已审核 |
-| 华南 | ¥5,678.00 | 待审批 |
-| 华北 | ¥3,210.00 | 已审核 |
+| --- | --- | --- |
+| 华东 | 1234 | 已审核 |
+| 华南 | 5678 | 待审批 |
+| 华北 | 3210 | 已审核 |
 
-## Sheet: 明细
+<!-- source: sales_2025.xlsx | sheet: 明细 | rows: 2 | cols: 4 -->
 
 | 客户 | 订单号 | 金额 | 备注 |
-|------|--------|------|------|
-| 张三 | ORD-2025-001 | ¥200.00 | （合并单元格已展开） |
-| 李四 | ORD-2025-002 | ¥450.00 | VIP |
+| --- | --- | --- | --- |
+| 张三 | ORD-2025-001 | 200 | 首单 |
+| 李四 | ORD-2025-002 | 450 | VIP |
 ````
 
-`--chunk --chunk-strategy markdown --json` 的分块输出：
+每个工作表前有一行 `<!-- source | sheet | rows | cols -->` 注释，单元格按原值输出（不套用 Excel 的数字格式）。
+
+`omnidoc convert sales_2025.xlsx --chunk --chunk-strategy markdown --json` 的输出（`elapsed` 每次不同）：
 
 ```json
 [
-  {"text": "## Sheet: 销售汇总\n\n| 部门 | 金额 | 状态 |\n...",
-   "start_index": 0, "end_index": 156,
-   "chunk_index": 0, "chunk_count": 3, "sheet_name": "销售汇总"},
-  {"text": "## Sheet: 明细\n\n| 客户 | 订单号 | 金额 | 备注 |\n...",
-   "start_index": 157, "end_index": 298,
-   "chunk_index": 1, "chunk_count": 3, "sheet_name": "明细"}
+  {
+    "source": "sales_2025.xlsx",
+    "source_format": "xlsx",
+    "engine": "deep",
+    "status": "ok",
+    "fallback_used": false,
+    "success": true,
+    "chunk_count": 1,
+    "metadata": {
+      "source": "sales_2025.xlsx",
+      "format": "xlsx",
+      "sheet_count": 2,
+      "skipped": [],
+      "sheets": [
+        {
+          "sheet": "销售汇总",
+          "rows": 3,
+          "cols": 3
+        },
+        {
+          "sheet": "明细",
+          "rows": 2,
+          "cols": 4
+        }
+      ]
+    },
+    "output_paths": [],
+    "warnings": [],
+    "errors": [],
+    "elapsed": 0.43,
+    "markdown": "<!-- source: sales_2025.xlsx | sheet: 销售汇总 | rows: 3 | cols: 3 -->\n\n| 部门 | 金额 | 状态 |\n| --- | --- | --- |\n| 华东 | 1234 | 已审核 |\n| 华南 | 5678 | 待审批 |\n| 华北 | 3210 | 已审核 |\n\n<!-- source: sales_2025.xlsx | sheet: 明细 | rows: 2 | cols: 4 -->\n\n| 客户 | 订单号 | 金额 | 备注 |\n| --- | --- | --- | --- |\n| 张三 | ORD-2025-001 | 200 | 首单 |\n| 李四 | ORD-2025-002 | 450 | VIP |",
+    "chunks": [
+      {
+        "text": "<!-- source: sales_2025.xlsx | sheet: 销售汇总 | rows: 3 | cols: 3 -->\n\n| 部门 | 金额 | 状态 |\n| --- | --- | --- |\n| 华东 | 1234 | 已审核 |\n| 华南 | 5678 | 待审批 |\n| 华北 | 3210 | 已审核 |\n\n<!-- source: sales_2025.xlsx | sheet: 明细 | rows: 2 | cols: 4 -->\n\n| 客户 | 订单号 | 金额 | 备注 |\n| --- | --- | --- | --- |\n| 张三 | ORD-2025-001 | 200 | 首单 |\n| 李四 | ORD-2025-002 | 450 | VIP |",
+        "metadata": {
+          "header": "",
+          "chunk_index": 0,
+          "chunk_count": 1
+        },
+        "start_index": 0,
+        "end_index": 347
+      }
+    ]
+  }
 ]
 ```
 
-每个 chunk 均携带 `chunk_index` / `chunk_count`（进度提示）及源文件元数据，可直接写入向量数据库的 metadata 字段。
+`--json` 输出一个数组，每个来源一项。来源信息（`source` / `engine` / `status`、各工作表的行列数等）在每项顶层和 `metadata` 里；每个 chunk 带 `text`、`start_index` / `end_index`（在 `markdown` 中的字符区间）和 `metadata`（`header` 所在标题、`chunk_index` / `chunk_count`），写入向量数据库时可把来源信息合并进 chunk 的 metadata。这个文件很小，默认 `--chunk-size` 下只分出 1 块。
 
 ## 📋 支持格式
 
@@ -312,7 +353,7 @@ git push origin vX.Y.Z
 
 ## 📊 版本
 
-当前版本 **0.3.17** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
+当前版本 **0.3.18** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
 
 ## 👤 致谢
 

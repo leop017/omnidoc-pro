@@ -615,6 +615,17 @@ def _generate_json_data(rows_data: list, merged_map: dict, sheet_name: str) -> d
     borrowed: set[int] = set()
     for c in range(len(headers)):
         if not headers[c]:
+            info = merged_map.get((1, c + 1))
+            master = info.min_col - 1 if info is not None else -1
+            if (
+                info is not None and not info.is_master and info.min_row == 1
+                and master not in borrowed and headers[master]
+            ):
+                # Leg of a merged header cell: it belongs to the merge's
+                # master header, never to a data value below it. An empty
+                # (or borrowed) master falls through to the borrow/placeholder path.
+                headers[c] = headers[master]
+                continue
             for r in range(1, len(rows_data)):
                 if c < len(rows_data[r]) and rows_data[r][c]:
                     headers[c] = rows_data[r][c]

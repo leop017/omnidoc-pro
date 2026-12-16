@@ -14,6 +14,7 @@ from typing import Any
 from omnidoc.core.document import Chunk, Document, Element
 from omnidoc.core.interfaces import ChunkerInterface
 from omnidoc.processors.chunkers.base import coerce_to_document, make_chunk
+from omnidoc.processors.markdown_fences import is_fence_opener
 
 # ATX heading. The separator after the ``#`` run may be any whitespace EXCEPT
 # a newline (``[^\S\n]`` keeps U+3000 / ``\r`` / tab separators working as
@@ -38,14 +39,18 @@ def _fenced_ranges(text: str) -> list[tuple[int, int]]:
     open_len = 0
     for m in _FENCE_RE.finditer(text):
         fence = m.group(1)
+        eol = text.find("\n", m.end())
+        rest = text[m.end() : len(text) if eol < 0 else eol]
         if open_at is None:
-            open_at, open_char, open_len = m.start(), fence[0], len(fence)
+            # A backtick fence whose info string has a backtick is inline
+            # code, not an opener (``is_fence_opener``, shared with the cleaner).
+            if is_fence_opener(fence, rest):
+                open_at, open_char, open_len = m.start(), fence[0], len(fence)
         elif fence[0] == open_char and len(fence) >= open_len:
             # A closing fence carries no info string (CommonMark; mirrors the
             # cleaner's ``_code_mask``): "```py" inside an open block is
             # content, not a closer.
-            eol = text.find("\n", m.end())
-            if text[m.end() : len(text) if eol < 0 else eol].strip():
+            if rest.strip():
                 continue
             ranges.append((open_at, m.end()))
             open_at = None

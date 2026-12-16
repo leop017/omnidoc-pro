@@ -16,13 +16,72 @@ import gradio as gr
 
 from omnidoc.ai import test_llm_connection
 from omnidoc.core.config import ChunkingSettings, MarkItDownSettings, OmniDocConfig
-from omnidoc.core.document import ConversionStatus, safe_download_stem
+from omnidoc.core.document import ConversionStatus, output_name_key, safe_download_stem
 
 
 def _theme_kwargs() -> dict[str, Any]:
     if int(gr.__version__.partition(".")[0]) >= 6:
         return {"theme": gr.themes.Soft()}
     return {}
+
+
+_LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+_PROXY_SCHEMES = ("http", "https", "all", "ftp")
+
+
+def _prepare_local_proxy_env(environ: Any = None, *, share: bool = False) -> None:
+    """Keep Gradio's requests to 127.0.0.1 off the proxy without losing the proxy.
+
+    On Windows a system proxy (set in Internet Options, read from the
+    registry) also catches Gradio's startup request to ``127.0.0.1``, which
+    then fails with 502. Setting only ``NO_PROXY`` is not enough: once any
+    ``*_proxy`` variable exists, ``urllib.request.getproxies()`` (used by
+    httpx / openai with ``trust_env``) stops reading the registry, so LLM
+    calls would lose the system proxy. So on Windows the registry proxies are
+    read first and exported as ``HTTP_PROXY`` / ``HTTPS_PROXY`` (and
+    ``ALL_PROXY`` / ``FTP_PROXY`` when present), then the local addresses are
+    added to ``NO_PROXY`` / ``no_proxy``. Elsewhere proxies only come from the
+    environment, so the local addresses are added only when a proxy variable
+    is set. A variable the user already set (either case) is never replaced;
+    existing ``NO_PROXY`` entries are kept.
+
+    With ``share=True`` the Windows registry proxy is never exported.
+    Gradio starts the share tunnel (``frpc``) as a child process that
+    inherits this environment, and frpc dials its server through
+    ``http_proxy`` (Windows env names are case-insensitive, so
+    ``HTTP_PROXY`` counts) while ignoring ``NO_PROXY``; it rejects
+    ``socks4://`` / ``https://`` proxies outright, and a proxy that only
+    allows CONNECT to 443 blocks its port. Without the export frpc connects
+    directly, as before this helper existed. Nothing is lost: Gradio only
+    raises on an unreachable 127.0.0.1 (the 502) when ``share`` is off, and
+    with no ``*_proxy`` variable set, LLM calls still read the registry
+    proxy. Only proxies the user set in the environment (which frpc would
+    see anyway) get the local addresses added to ``NO_PROXY``.
+    """
+    env = os.environ if environ is None else environ
+    if os.name == "nt" and not share:
+        import urllib.request
+
+        try:
+            system = urllib.request.getproxies()  # read before touching env
+        except Exception:  # noqa: BLE001 - registry unreadable: export nothing
+            system = {}
+        for scheme in _PROXY_SCHEMES:
+            url = system.get(scheme)
+            upper, lower = f"{scheme.upper()}_PROXY", f"{scheme}_proxy"
+            if url and upper not in env and lower not in env:
+                env[upper] = url
+    elif not any(env.get(f"{s.upper()}_PROXY") or env.get(f"{s}_proxy") for s in _PROXY_SCHEMES):
+        return
+    for name in ("NO_PROXY", "no_proxy"):
+        current = env.get(name) or env.get("no_proxy" if name == "NO_PROXY" else "NO_PROXY") or ""
+        entries = [e.strip() for e in current.split(",") if e.strip()]
+        if "*" in entries:
+            # "*" already bypasses everything, and urllib / requests only honour
+            # it when it is the whole value: leave the variable as it is.
+            continue
+        entries += [h for h in _LOCAL_HOSTS if h not in entries]
+        env[name] = ",".join(entries)
 
 
 def launch_app(
@@ -40,6 +99,7 @@ def launch_app(
         "share": share,
     }
     kwargs.update(_theme_kwargs())
+    _prepare_local_proxy_env(share=share)
     blocks.launch(**kwargs)
 
 
@@ -184,18 +244,19 @@ def _unique_download_name(source: str, ext: str, used: set[str]) -> str:
     otherwise write the same download file, silently losing the first
     result's content. The numeric suffix lands on the source stem
     (``report_1.chunks.jsonl``), since ``ext`` (e.g. ``chunks.jsonl``) may
-    itself contain dots and must stay intact.
+    itself contain dots and must stay intact. ``used`` holds
+    :func:`output_name_key` keys, so names differing only by case collide.
     """
     stem = safe_download_stem(source)
     base = f"{stem}.{ext}"
-    if base not in used:
-        used.add(base)
+    if output_name_key(base) not in used:
+        used.add(output_name_key(base))
         return base
     n = 1
-    while f"{stem}_{n}.{ext}" in used:
+    while output_name_key(f"{stem}_{n}.{ext}") in used:
         n += 1
     unique = f"{stem}_{n}.{ext}"
-    used.add(unique)
+    used.add(output_name_key(unique))
     return unique
 
 
@@ -213,11 +274,11 @@ def _write_downloads(results, out_dir: str, used: set[str]) -> list[str]:
     for r in results:
         if r.status == ConversionStatus.ERROR:
             for p in r.output_paths:
-                used.add(os.path.basename(p))
+                used.add(output_name_key(os.path.basename(p)))
             continue
         if r.output_paths:
             for p in r.output_paths:
-                used.add(os.path.basename(p))
+                used.add(output_name_key(os.path.basename(p)))
             paths.extend(r.output_paths)
         elif r.markdown:
             target = os.path.join(out_dir, _unique_download_name(r.source, "md", used))
