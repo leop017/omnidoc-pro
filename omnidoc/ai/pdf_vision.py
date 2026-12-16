@@ -84,21 +84,29 @@ def _strip_fence(text: str) -> str:
     opener and has no info string. Only when the wrapper's closer is the
     last line is it stripped; two independent blocks at the start and end
     (the first block's bare ````` ``` ````` closes the "wrapper" early) stay intact.
+
+    CRLF answers are paired on their lines without the ``\r`` (the returned
+    body keeps its line endings), and the final closer may be indented as the
+    old regex allowed (``\t```` ``), as long as no inner fence is still open.
     """
     text = (text or "").strip()
     if not _FENCE_RE.match(text):
         return text
     lines = text.split("\n")
-    outer = re.match(r"`+", lines[0]).group(0)
+    probe = [ln[:-1] if ln.endswith("\r") else ln for ln in lines]
+    last = len(lines) - 1
+    outer = re.match(r"`+", probe[0]).group(0)
     inner: Optional[str] = None
     for i in range(1, len(lines)):
-        line = lines[i]
+        line = probe[i]
         if inner is not None:
             if re.match(rf"^ {{0,3}}{re.escape(inner[0])}{{{len(inner)},}}[ \t]*$", line):
                 inner = None
             continue
-        if re.match(rf"^ {{0,3}}`{{{len(outer)},}}[ \t]*$", line):
-            if i != len(lines) - 1:
+        if re.match(rf"^ {{0,3}}`{{{len(outer)},}}[ \t]*$", line) or (
+            i == last and re.match(rf"^\s*`{{{len(outer)},}}\s*$", line)
+        ):
+            if i != last:
                 return text
             return "\n".join(lines[1:i]).strip()
         m = _OPEN_FENCE_RE.match(line)

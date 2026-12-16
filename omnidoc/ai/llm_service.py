@@ -321,8 +321,11 @@ def _resolve_relative_image(url: str, source: str) -> str:
 
     base = Path(source).parent
     candidate = base / url
-    if candidate.is_file():
-        return str(candidate)
+    try:
+        if candidate.is_file():
+            return str(candidate)
+    except OSError:  # e.g. a name too long for the file system: try the decoded path
+        pass
     try:
         parts = urlsplit(url)
     except ValueError:

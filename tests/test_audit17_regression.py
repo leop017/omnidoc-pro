@@ -333,6 +333,15 @@ class TestStripFenceWrapperWithInnerBlocks:
             ("```\n# T\n  ```js\n  x\n  ```\n```", "# T\n  ```js\n  x\n  ```"),
             ("```markdown\n# T\n~~~\ncode\n~~~\n```", "# T\n~~~\ncode\n~~~"),
             ("```md\n# T\n````py\n```\nstill code\n````\n```", "# T\n````py\n```\nstill code\n````"),
+            # CRLF answers pair their inner fences too (body keeps its line endings)
+            (
+                "```markdown\r\n# 第 2 章\r\n\r\n```python\r\nprint(1)\r\n```\r\n\r\n## 2.1 小结\r\n```",
+                "# 第 2 章\r\n\r\n```python\r\nprint(1)\r\n```\r\n\r\n## 2.1 小结",
+            ),
+            ("```markdown\r\n# T\r\n~~~\r\nx\r\n~~~\r\n```", "# T\r\n~~~\r\nx\r\n~~~"),
+            # a final closer indented as the old regex allowed still closes the wrapper
+            ("```markdown\n# T\n正文\n\t```", "# T\n正文"),
+            ("```markdown\n# T\n正文\n    ```", "# T\n正文"),
         ],
     )
     def test_wrapper_with_inner_blocks_stripped(self, answer, body):
@@ -355,6 +364,8 @@ class TestStripFenceWrapperWithInnerBlocks:
             "```python\n  ```js\n  x\n  ```\n```\n\n## 小结\n\n```bash\nls\n```",
             "```markdown\n# T\n```python\nunclosed",
             "```markdown\n# T\n    ```\n```\ntail",
+            "```markdown\n# T\n```python\nx\n    ```",  # indented line cannot close the inner block
+            "```markdown\r\n# T\r\n```python\r\nunclosed\r\n```",
         ],
     )
     def test_independent_or_unbalanced_blocks_left_intact(self, answer):
@@ -392,6 +403,26 @@ def test_output_name_key_simple_case_mapping():
     assert k("Report.md") == k("report.md") == k("REPORT.md")
     assert k("caf\u00e9.md") == k("cafe\u0301.md")
     assert k("ΟΔΟΣ.md") == k("οδος.md") == k("οδοσ.md")
+    # full upper case of ᾀ is "ἈΙ"; NTFS uses the simple mapping ᾀ -> ᾈ
+    assert k("\u1f80.md") == k("\u1f88.md") and k("\u1ff3.md") == k("\u1ffc.md")
+    assert k("\u1f80.md") != k("\u1f00\u03b9.md")
+
+
+def test_output_name_key_matches_simple_upper_case_everywhere():
+    """Two names the simple (1:1) upper-case mapping makes equal always share a key."""
+    import unicodedata
+
+    from omnidoc.core.document import output_name_key as k
+
+    groups: dict[str, set[str]] = {}
+    for i in range(0x20000):  # every cased letter is in the BMP or plane 1
+        c = chr(i)
+        if 0xD800 <= i < 0xE000 or unicodedata.normalize("NFC", c) != c:
+            continue
+        u = c.upper() if len(c.upper()) == 1 else (c.title() if len(c.title()) == 1 else c)
+        groups.setdefault(u, set()).add(k(c))
+        assert k(k(c)) == k(c)
+    assert [g for g in groups.values() if len(g) > 1] == []
 
 
 def test_cli_names_sharp_s_not_suffixed():
@@ -414,6 +445,20 @@ def test_relative_image_unreadable_folder_returns_url(tmp_path, monkeypatch):
         assert ls._resolve_relative_image("locked%2Fx.png", src) == "locked%2Fx.png"
     finally:
         (tmp_path / "doc" / "locked").chmod(0o755)
+
+
+def test_relative_image_name_too_long_returns_url(tmp_path):
+    """The literal-path check can raise ENAMETOOLONG too; it must not abort the document."""
+    from omnidoc.ai.llm_service import _resolve_relative_image
+
+    (tmp_path / "doc").mkdir()
+    (tmp_path / "doc" / "a.png").write_bytes(b"x")
+    src = str(tmp_path / "doc" / "page.html")
+    long_ref = "x" * 300 + ".png"
+    assert _resolve_relative_image(long_ref, src) == long_ref
+    encoded = "%61" * 120 + ".png"  # literal name too long, decoded one fits
+    assert _resolve_relative_image(encoded, src) == encoded
+    assert _resolve_relative_image("%61.png", src) == str(tmp_path / "doc" / "a.png")
 
 
 def test_relative_image_oserror_returns_url(tmp_path, monkeypatch):

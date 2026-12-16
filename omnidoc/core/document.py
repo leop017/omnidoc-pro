@@ -220,13 +220,17 @@ def output_name_key(name: str) -> str:
     ``fi`` are different files there and must not collide. Characters whose
     upper case is several characters (``ß`` -> ``SS``) are kept as-is;
     ``ς`` / ``σ`` / ``Σ`` all share one key. Keys are stored lower-case.
+    Greek letters with a subscript iota (``ᾀ``: full upper ``ἈΙ``) take their
+    single-character simple upper case (``ᾈ``), which is their title case.
     """
     import unicodedata
 
     def fold(c: str) -> str:
         u = c.upper()
         if len(u) != 1:
-            return c
+            u = c.title()  # simple upper case when the full one is several chars
+            if len(u) != 1:
+                return c
         low = u.lower()
         return low if len(low) == 1 else u
 
