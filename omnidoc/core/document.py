@@ -207,17 +207,30 @@ def _cap_stem_bytes(stem: str) -> str:
 
 
 def output_name_key(name: str) -> str:
-    """Registry key for an output file name: NFC-normalised and case-folded.
+    """Registry key for an output file name: NFC-normalised, simple case mapping.
 
     Windows and macOS file systems treat ``Report.md`` / ``report.md`` (and
     NFC / NFD spellings of ``café.md``) as the same file, so every batch
     name registry (``_used_output_names``, CLI / WebUI download names)
     stores and checks this key. The written / displayed name keeps its
     original spelling; only the collision check ignores case.
+
+    Case is mapped per character with the *simple* (1:1) upper-case mapping,
+    as NTFS does, not ``casefold()``: ``straße`` / ``strasse`` and ``ﬁ`` /
+    ``fi`` are different files there and must not collide. Characters whose
+    upper case is several characters (``ß`` -> ``SS``) are kept as-is;
+    ``ς`` / ``σ`` / ``Σ`` all share one key. Keys are stored lower-case.
     """
     import unicodedata
 
-    return unicodedata.normalize("NFC", name).casefold()
+    def fold(c: str) -> str:
+        u = c.upper()
+        if len(u) != 1:
+            return c
+        low = u.lower()
+        return low if len(low) == 1 else u
+
+    return "".join(fold(c) for c in unicodedata.normalize("NFC", name))
 
 
 def safe_download_name(source: str, ext: str = "md") -> str:

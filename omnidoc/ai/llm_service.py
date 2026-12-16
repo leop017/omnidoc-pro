@@ -333,7 +333,10 @@ def _resolve_relative_image(url: str, source: str) -> str:
     if not decoded or decoded == url:
         return url
     candidate = base / decoded
-    if not _inside_dir(candidate, base) or not candidate.is_file():
+    try:
+        if not _inside_dir(candidate, base) or not candidate.is_file():
+            return url
+    except OSError:  # e.g. PermissionError on an unreadable folder
         return url
     return str(candidate)
 

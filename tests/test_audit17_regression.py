@@ -315,3 +315,120 @@ class TestStripFence:
         doc = _assemble(["", "# 第 4 章\n\n正文。"], {0: page})
         headers = [c.metadata["header"] for c in MarkdownChunker().chunk(doc, {})]
         assert "第 4 章" in headers
+
+
+# ── Follow-up review of PR #15: regressions introduced by the fixes ──
+
+
+class TestStripFenceWrapperWithInnerBlocks:
+    """The wrapper is stripped when its CommonMark closer is the last line."""
+
+    @pytest.mark.parametrize(
+        "answer, body",
+        [
+            (
+                "```markdown\n# 第 2 章\n\n```python\nprint(1)\n```\n\n## 2.1 小结\n```",
+                "# 第 2 章\n\n```python\nprint(1)\n```\n\n## 2.1 小结",
+            ),
+            ("```\n# T\n  ```js\n  x\n  ```\n```", "# T\n  ```js\n  x\n  ```"),
+            ("```markdown\n# T\n~~~\ncode\n~~~\n```", "# T\n~~~\ncode\n~~~"),
+            ("```md\n# T\n````py\n```\nstill code\n````\n```", "# T\n````py\n```\nstill code\n````"),
+        ],
+    )
+    def test_wrapper_with_inner_blocks_stripped(self, answer, body):
+        from omnidoc.ai.pdf_vision import _strip_fence
+
+        assert _strip_fence(answer) == body
+
+    def test_nested_wrapper_keeps_page_headings(self):
+        from omnidoc.ai.pdf_vision import _assemble, _strip_fence
+        from omnidoc.processors.chunkers.markdown import MarkdownChunker
+
+        page = _strip_fence("```markdown\n# 第 2 章 示例\n\n```python\nprint(1)\n```\n\n## 2.1 小结\n\n结束。\n```")
+        headers = [c.metadata["header"] for c in MarkdownChunker().chunk(_assemble([""], {0: page}), {})]
+        assert "第 2 章 示例" in headers and "2.1 小结" in headers
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            "```python\nprint(1)\n```\n\n## 小结\n\n```bash\nls\n```",
+            "```python\n  ```js\n  x\n  ```\n```\n\n## 小结\n\n```bash\nls\n```",
+            "```markdown\n# T\n```python\nunclosed",
+            "```markdown\n# T\n    ```\n```\ntail",
+        ],
+    )
+    def test_independent_or_unbalanced_blocks_left_intact(self, answer):
+        from omnidoc.ai.pdf_vision import _strip_fence
+
+        assert _strip_fence(answer) == answer
+
+
+@pytest.mark.parametrize(
+    "rows, headers",
+    [
+        ([["", "", "金额"], ["7", "8", "100"], ["1", "2", "3"]], ["col_1", "col_2", "金额"]),
+        ([["", "", "金额"], ["", "x", "100"]], ["", "x", "金额"]),
+        ([["", "", "金额"], ["a", "b", "100"]], ["a", "b", "金额"]),
+    ],
+)
+def test_excel_json_empty_merged_master_keeps_baseline_headers(rows, headers):
+    from types import SimpleNamespace
+
+    from omnidoc.engines.deep._excel import _generate_json_data
+
+    def cell(is_master):
+        return SimpleNamespace(is_master=is_master, min_row=1, min_col=1, rowspan=1, colspan=2)
+
+    merged = {(1, 1): cell(True), (1, 2): cell(False)}
+    d = _generate_json_data(rows, merged, "S")
+    assert d["metadata"]["headers"] == headers
+
+
+def test_output_name_key_simple_case_mapping():
+    from omnidoc.core.document import output_name_key as k
+
+    assert k("straße.md") != k("strasse.md")
+    assert k("\ufb01le.md") != k("file.md")
+    assert k("Report.md") == k("report.md") == k("REPORT.md")
+    assert k("caf\u00e9.md") == k("cafe\u0301.md")
+    assert k("ΟΔΟΣ.md") == k("οδος.md") == k("οδοσ.md")
+
+
+def test_cli_names_sharp_s_not_suffixed():
+    from omnidoc.ui.cli import _unique_cli_name
+
+    used: set[str] = set()
+    names = [_unique_cli_name(s, "chunks.jsonl", used) for s in ("straße.docx", "strasse.docx")]
+    assert not any("_1" in n for n in names)
+
+
+@pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                    reason="needs POSIX permissions as non-root")
+def test_relative_image_unreadable_folder_returns_url(tmp_path, monkeypatch):
+    from omnidoc.ai import llm_service as ls
+
+    (tmp_path / "doc" / "locked").mkdir(parents=True)
+    src = str(tmp_path / "doc" / "page.html")
+    (tmp_path / "doc" / "locked").chmod(0)
+    try:
+        assert ls._resolve_relative_image("locked%2Fx.png", src) == "locked%2Fx.png"
+    finally:
+        (tmp_path / "doc" / "locked").chmod(0o755)
+
+
+def test_relative_image_oserror_returns_url(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from omnidoc.ai import llm_service as ls
+
+    (tmp_path / "doc").mkdir()
+    src = str(tmp_path / "doc" / "page.html")
+    real_is_file = Path.is_file
+
+    def is_file(self):
+        if "locked" in str(self) and "%" not in str(self):
+            raise PermissionError(13, "Permission denied", str(self))
+        return real_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", is_file)
+    assert ls._resolve_relative_image("locked%2Fx.png", src) == "locked%2Fx.png"

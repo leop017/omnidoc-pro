@@ -63,6 +63,10 @@ def _prepare_local_proxy_env(environ: Any = None) -> None:
     for name in ("NO_PROXY", "no_proxy"):
         current = env.get(name) or env.get("no_proxy" if name == "NO_PROXY" else "NO_PROXY") or ""
         entries = [e.strip() for e in current.split(",") if e.strip()]
+        if "*" in entries:
+            # "*" already bypasses everything, and urllib / requests only honour
+            # it when it is the whole value: leave the variable as it is.
+            continue
         entries += [h for h in _LOCAL_HOSTS if h not in entries]
         env[name] = ",".join(entries)
 

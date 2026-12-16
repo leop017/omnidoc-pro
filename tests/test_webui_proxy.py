@@ -117,3 +117,13 @@ def test_launch_app_prepares_env_before_launch(monkeypatch):
     monkeypatch.setattr(webui.os, "name", "posix")
     webui.launch_app(_Blocks(), server_name="127.0.0.1", server_port=7860, inbrowser=False)
     assert seen["NO_PROXY"].split(",") == ["corp.local", *LOCAL]
+
+
+@pytest.mark.parametrize("value", ["*", " * ", "corp.local,*"])
+def test_wildcard_no_proxy_left_unchanged(monkeypatch, value):
+    env = _run(monkeypatch, {"NO_PROXY": value, "https_proxy": "http://p:1"}, os_name="posix")
+    assert env["NO_PROXY"] == value
+    assert "no_proxy" not in env  # "*" already bypasses everything
+    env = _run(monkeypatch, {"no_proxy": "*", "NO_PROXY": "a.b"}, os_name="nt", system={"http": "http://p:1"})
+    assert env["no_proxy"] == "*"
+    assert env["NO_PROXY"].split(",") == ["a.b", *LOCAL]
