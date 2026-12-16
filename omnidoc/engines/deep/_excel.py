@@ -313,13 +313,43 @@ class ExcelBuilder:
             cells = "".join(_cell(row_data[c] if c < len(row_data) else "", "td") for c in range(max_cols))
             html_rows.append(f"<tr>{cells}</tr>")
         html_content = "<table>" + "\n".join(html_rows) + "</table>"
-        return html_to_md(self._escape_table_cells(html_content))
+        return self._table_html_to_md(html_content)
+
+    @staticmethod
+    def _table_html_to_md(html_content: str) -> str:
+        """Same Markdown as ``html_to_md(_escape_table_cells(html))``, parsed once.
+
+        ``html_to_md`` would serialise the escaped soup and parse it twice
+        more (its own pass, then markdownify's ``convert``), which dominates
+        the run time of a large sheet. ``markdownify.markdownify(html)`` is
+        ``MarkdownConverter(...).convert_soup(BeautifulSoup(html,
+        "html.parser"))`` in every markdownify release from 0.11.0 to 1.2.4,
+        so converting the escaped soup directly gives the same output. The
+        table holds only ``table``/``tr``/``th``/``td`` tags and escaped text
+        (no ``script``/``style`` for ``html_to_md`` to drop).
+        tests/test_ext18_regression.py compares both paths on the installed
+        markdownify.
+        """
+        import markdownify
+        from bs4 import BeautifulSoup
+
+        soup = BeautifulSoup(html_content, "html.parser")
+        ExcelBuilder._escape_cells_in_soup(soup)
+        converter = markdownify.MarkdownConverter(heading_style=markdownify.ATX)
+        return converter.convert_soup(soup).strip()
 
     @staticmethod
     def _escape_table_cells(html_content: str) -> str:
-        from bs4 import BeautifulSoup, Tag
+        from bs4 import BeautifulSoup
 
         soup = BeautifulSoup(html_content, "html.parser")
+        ExcelBuilder._escape_cells_in_soup(soup)
+        return str(soup)
+
+    @staticmethod
+    def _escape_cells_in_soup(soup) -> None:
+        from bs4 import Tag
+
         for cell in soup.find_all(["th", "td"]):
             if not isinstance(cell, Tag):
                 continue
@@ -329,7 +359,6 @@ class ExcelBuilder:
             escaped = escape_md_cell(current)
             if escaped != current:
                 cell.string = escaped
-        return str(soup)
 
     def _generate_md_via_html(
         self, rows_data: list, merged_map: dict, max_cols: int, sheet_name: str,

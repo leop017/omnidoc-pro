@@ -2,6 +2,8 @@
 
 * 2b enhanced Word tables: a ``|`` inside a cell is escaped, so the row keeps
   its column count (header behaviour unchanged).
+* 3  Excel standard Markdown is built from one parse; output is identical to
+  the previous ``html_to_md(_escape_table_cells(...))`` path.
 * 4  ``user:pass@`` is dropped from URL sources (result, ``--json``, human
   header, JSONL, SSRF-blocked result); the query string is kept.
 * 5  the LLM API key is masked in image-caption / PDF-vision warnings,
@@ -15,7 +17,9 @@ LLM calls are mocked; no network.
 
 from __future__ import annotations
 
+import html as html_mod
 import json
+import random
 
 import pytest
 
@@ -108,6 +112,73 @@ class TestWordEnhancedCellPipes:
         lines = [ln for ln in md.splitlines() if ln.startswith("|")]
         assert lines[0].replace(" ", "") == "|||"
         assert "h1" in lines[2] and "a\\|b" in lines[3]
+
+
+# ── 3: Excel standard Markdown, one parse, same output ───────────
+
+
+def _reference_md_standard(rows_data, max_cols):
+    """The previous implementation, verbatim (three html.parser passes)."""
+    import markdownify
+    from bs4 import BeautifulSoup, Tag
+
+    from omnidoc.engines.deep._utils import escape_md_cell, safe_str
+
+    def _cell(v, tag):
+        text = html_mod.escape(safe_str(v))
+        return f"<{tag}>&nbsp;</{tag}>" if text == "" else f"<{tag}>{text}</{tag}>"
+
+    head = rows_data[0] if rows_data else []
+    rows = ["<tr>" + "".join(_cell(head[c] if c < len(head) else "", "th") for c in range(max_cols)) + "</tr>"]
+    for r in rows_data[1:]:
+        rows.append("<tr>" + "".join(_cell(r[c] if c < len(r) else "", "td") for c in range(max_cols)) + "</tr>")
+    soup = BeautifulSoup("<table>" + "\n".join(rows) + "</table>", "html.parser")
+    for cell in soup.find_all(["th", "td"]):
+        if isinstance(cell, Tag):
+            cur = cell.get_text()
+            esc = escape_md_cell(cur)
+            if esc != cur:
+                cell.string = esc
+    soup2 = BeautifulSoup(str(soup), "html.parser")
+    for tag in soup2(["script", "style"]):
+        tag.extract()
+    return markdownify.markdownify(str(soup2), heading_style=markdownify.ATX).strip()
+
+
+_FUZZ = list("ab_*|#-<>&;\\`\t \n\r\xa0\u3000\x0b\x0c\x85\u2028中文1.)") + [
+    "&nbsp;", "&amp;", "<br>", "<b>x</b>", "<!--", "-->", "\x00", "\x01", "  ", "<script>x</script>",
+    "</td>", "<![CDATA[", "\U0001F600",
+]
+
+
+class TestExcelStandardMdIdentical:
+    @pytest.mark.parametrize("seed", [0, 1, 2])
+    def test_fuzz_identical_to_previous_path(self, seed):
+        from omnidoc.engines.deep._excel import ExcelBuilder
+
+        rnd = random.Random(seed)
+        mc = rnd.randint(1, 6)
+        rows = [
+            ["".join(rnd.choice(_FUZZ) for _ in range(rnd.randint(0, 9))) for _ in range(rnd.randint(0, mc))]
+            for _ in range(300)
+        ]
+        assert ExcelBuilder()._generate_md_standard(rows, mc) == _reference_md_standard(rows, mc)
+
+    @pytest.mark.parametrize("rows", [
+        [["x"]], [[""]], [[" "]], [["\n"]], [["h"], ["  \t "]], [["|"], ["\\|"]],
+        [["*_*"], ["a__b"]], [["<script>alert(1)</script>"], ["<style>p{}</style>"]],
+    ])
+    def test_edge_cases_identical(self, rows):
+        from omnidoc.engines.deep._excel import ExcelBuilder
+
+        mc = max(len(r) for r in rows)
+        assert ExcelBuilder()._generate_md_standard(rows, mc) == _reference_md_standard(rows, mc)
+
+    def test_escape_table_cells_still_returns_html(self):
+        from omnidoc.engines.deep._excel import ExcelBuilder
+
+        out = ExcelBuilder._escape_table_cells("<table><tr><td>a|b</td></tr></table>")
+        assert out == "<table><tr><td>a\\|b</td></tr></table>"
 
 
 # ── 4: URL userinfo ──────────────────────────────────────────────
