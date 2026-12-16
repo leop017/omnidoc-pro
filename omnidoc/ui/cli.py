@@ -199,7 +199,7 @@ if typer is not None:
 
     def cmd_convert(
         sources: list[str] = typer.Argument(..., help="文档路径或 URL（可传多个）"),
-        output_fmt: str = typer.Option("md", "-f", "--output-fmt", help="输出格式 md/html/json"),
+        output_fmt: str = typer.Option("md", "-f", "--output-fmt", help="输出格式 md/html/json（html/json 仅对 Word/Excel 生效，其他格式按 Markdown 输出）"),
         enhanced_md: bool = typer.Option(False, "--enhanced-md", help="Markdown 经 HTML 构建器增强"),
         no_deep_first: bool = typer.Option(False, "--no-deep-first", help="关闭 Word/Excel 深度优先"),
         no_fallback: bool = typer.Option(False, "--no-fallback", help="关闭深度引擎失败时降级到 MarkItDown"),

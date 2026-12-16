@@ -21,6 +21,7 @@ from omnidoc.engines.deep._logger import get_logger
 from omnidoc.engines.deep._models import MergeInfo
 from omnidoc.engines.deep._utils import (
     clean_filename,
+    comment_safe,
     escape_md_cell,
     get_excel_sheet_names,
     html_to_md,
@@ -290,7 +291,7 @@ class ExcelBuilder:
         else:
             md = self._generate_md_standard(rows_data, max_cols)
         return (
-            f"<!-- source: {source_name} | sheet: {sheet_name}"
+            f"<!-- source: {comment_safe(source_name)} | sheet: {comment_safe(sheet_name)}"
             f" | rows: {len(rows_data) - 1} | cols: {max_cols} -->\n\n{md}"
         )
 

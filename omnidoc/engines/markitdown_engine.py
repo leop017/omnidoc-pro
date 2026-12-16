@@ -25,8 +25,8 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 
 from omnidoc.ai import pdf_vision
-from omnidoc.ai.llm_service import _api_key_ok, _placeholder_api_key
-from omnidoc.core.document import Document, DocumentResult
+from omnidoc.ai.llm_service import _api_key_ok, _placeholder_api_key, mask_api_key
+from omnidoc.core.document import Document, DocumentResult, redact_url_userinfo
 from omnidoc.core.interfaces import EngineInterface
 
 # The legacy .doc binary format is the only extension MarkItDown cannot
@@ -725,14 +725,17 @@ class MarkItDownEngine(EngineInterface):
     def convert_document(self, source: str, config: dict[str, Any]) -> DocumentResult:
         from omnidoc.core.document import ConversionStatus
 
-        result = DocumentResult(source=source, source_format=_source_format(source), engine=self.name)
+        # ``source`` (credentials included) is still what gets fetched; only
+        # what is shown or exported drops ``user:pass@``.
+        shown = redact_url_userinfo(source)
+        result = DocumentResult(source=shown, source_format=_source_format(source), engine=self.name)
         t0 = time.perf_counter()
         vision_meta = None
         try:
             if "://" in source and not _is_safe_url(source):
                 result.status = ConversionStatus.ERROR
                 result.add_warning("已阻止：该地址解析为内网 / 保留 IP（SSRF 防护）")
-                result.markdown = f"## ⚠️ {source}\n\n_已阻止：该地址解析为内网 / 保留 IP（SSRF 防护）_\n"
+                result.markdown = f"## ⚠️ {shown}\n\n_已阻止：该地址解析为内网 / 保留 IP（SSRF 防护）_\n"
             else:
                 result.markdown = self._convert(source, config)
                 if pdf_vision.is_enabled(source, config):
@@ -748,6 +751,15 @@ class MarkItDownEngine(EngineInterface):
                 # and report ``success=True`` (exit 0) for a broken file.
                 if result.markdown and not _is_plain_text_echo(source, result.markdown):
                     result.status = ConversionStatus.OK
+                    fmt = str(config.get("output_fmt") or "md").lower()
+                    if fmt in ("html", "json"):
+                        # Only the Deep Engine (Word/Excel) builds html/json;
+                        # MarkItDown always returns Markdown. Say so instead
+                        # of silently ignoring ``-f``.
+                        result.add_warning(
+                            f"输出格式 {fmt} 仅对 Word/Excel（深度引擎）生效；"
+                            "本文件由 MarkItDown 转换，已按 Markdown 输出"
+                        )
                 else:
                     result.status = ConversionStatus.ERROR
                     result.add_error(
@@ -763,7 +775,13 @@ class MarkItDownEngine(EngineInterface):
         except Exception as e:  # noqa: BLE001 - breadth engine already degrades softly
             result.status = ConversionStatus.ERROR
             msg = _limit_message(e) or f"{type(e).__name__}: {e}"
+            if shown != source:
+                msg = msg.replace(source, shown)
+                userinfo = source.partition("://")[2][: len(source) - len(shown)]
+                if userinfo.endswith("@") and len(userinfo) > 1:
+                    msg = msg.replace(userinfo, "")
+            msg = mask_api_key(msg, config.get("llm"))
             result.add_error(msg)
-            result.markdown = f"## ⚠️ {source}\n\n_{msg}_\n"
+            result.markdown = f"## ⚠️ {shown}\n\n_{msg}_\n"
         result.elapsed = time.perf_counter() - t0
         return result

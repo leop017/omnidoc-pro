@@ -16,7 +16,12 @@ from typing import Any, Optional
 from docx import Document as DocxDocument
 
 from omnidoc.engines.deep._logger import get_logger
-from omnidoc.engines.deep._utils import clean_filename, html_to_md, unescape_redundant_md
+from omnidoc.engines.deep._utils import (
+    clean_filename,
+    comment_safe,
+    html_to_md,
+    unescape_redundant_md,
+)
 
 # Original default: every cleaning rule active.
 _DEFAULT_RULES: dict[str, bool] = {
@@ -112,7 +117,7 @@ class WordBuilder:
 
         if enhanced_md:
             result = mammoth.convert_to_html(buf)
-            content = html_to_md(result.value)
+            content = html_to_md(_escape_cell_pipes(result.value))
         else:
             result = mammoth.convert_to_markdown(buf)
             # mammoth backslash-escapes every punctuation char (e.g. in ids/dates);
@@ -124,7 +129,7 @@ class WordBuilder:
         content = WordMdCleaner().clean(content, {"cleaning_rules": rules})
 
         header = (
-            f"<!-- source: {Path(input_path).name}"
+            f"<!-- source: {comment_safe(Path(input_path).name)}"
             f" | paragraphs: {paragraph_count} -->\n\n"
         )
         return header + content
@@ -141,3 +146,29 @@ class WordBuilder:
             },
             "content": result.value,
         }
+
+
+def _escape_cell_pipes(html: str) -> str:
+    """Backslash-escape ``|`` in the text of every table cell.
+
+    A literal ``|`` in a cell would otherwise split it into two Markdown
+    columns. Each text node is escaped on its own (not ``cell.string``), so
+    formatting inside the cell (bold, links, line breaks) is kept. HTML
+    without a ``|`` is returned unchanged, so the conversion is untouched.
+    """
+    if "|" not in html:
+        return html
+    from bs4 import BeautifulSoup, NavigableString
+    from bs4.element import PreformattedString
+
+    soup = BeautifulSoup(html, "html.parser")
+    changed = False
+    # Every text node once (a nested table's text is not escaped twice).
+    for node in list(soup.find_all(string=True)):
+        if isinstance(node, PreformattedString) or "|" not in node:
+            continue
+        if node.find_parent(["td", "th"]) is None:
+            continue
+        node.replace_with(NavigableString(node.replace("|", "\\|")))
+        changed = True
+    return str(soup) if changed else html

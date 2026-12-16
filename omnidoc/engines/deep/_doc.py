@@ -12,7 +12,12 @@ from pathlib import Path
 from typing import Any
 
 from omnidoc.engines.deep._logger import get_logger
-from omnidoc.engines.deep._utils import clean_filename, decode_text, html_to_md
+from omnidoc.engines.deep._utils import (
+    clean_filename,
+    comment_safe,
+    decode_text,
+    html_to_md,
+)
 
 
 class DocBuilder:
@@ -50,7 +55,7 @@ class DocBuilder:
                 content = html_to_md(wrapped)
             else:
                 content = html_mod.escape(text, quote=False)
-            content = f"<!-- source: {source_name} | format: doc -->\n\n{content}"
+            content = f"<!-- source: {comment_safe(source_name)} | format: doc -->\n\n{content}"
         elif output_fmt == "json":
             content = {"source": source_name, "content": text}
         else:

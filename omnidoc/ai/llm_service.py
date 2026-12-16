@@ -100,6 +100,28 @@ def build_client(llm: dict[str, Any]) -> Optional[Any]:
         return None
 
 
+# Keys shorter than this are not masked: replacing a short common string
+# (``test``, ``ollama``) everywhere would garble the message for no benefit.
+_MIN_MASKED_KEY_LEN = 8
+
+
+def mask_api_key(text: str, llm: Any) -> str:
+    """Replace the configured LLM API key in ``text`` with ``****``.
+
+    ``llm`` is the run's ``llm`` config dict (or the key itself). Some
+    gateways echo the key in their error message, which would otherwise end
+    up in result warnings (CLI, ``--json``, WebUI). Mask *before* any length
+    cut, or a cut could leave a partial key that no longer matches.
+    """
+    key = llm.get("api_key") if isinstance(llm, dict) else llm
+    if not key or not isinstance(key, str) or not isinstance(text, str):
+        return text
+    for k in (key, key.strip()):
+        if len(k) >= _MIN_MASKED_KEY_LEN and k in text:
+            text = text.replace(k, "****")
+    return text
+
+
 # ── connectivity probe (port of ``mdgui.llm.on_test_llm``) ────
 
 def test_llm_connection(llm: dict[str, Any]) -> str:
@@ -289,7 +311,7 @@ def _run_bounded(
             # A data: URI would fill the 200-char budget with base64 and hide
             # the actual reason; name the item by its ref instead.
             label = ref if url.startswith("data:") else url
-            failures.append(f"{label} → {type(r).__name__}: {r}"[:200])
+            failures.append(mask_api_key(f"{label} → {type(r).__name__}: {r}", llm)[:200])
     return descs, failures
 
 
@@ -482,7 +504,7 @@ class LlmEnhancer(EnhancerInterface):
                 metadata=dict(result.document.metadata) if result.document else {},
             )
         except Exception as e:  # noqa: BLE001 - LLM is optional enrichment
-            result.add_warning(f"LLM 增强失败，保留原始 Markdown： {e}")
+            result.add_warning(mask_api_key(f"LLM 增强失败，保留原始 Markdown： {e}", llm))
         return result
 
 
@@ -491,5 +513,6 @@ __all__ = [
     "LlmEnhancer",
     "build_client",
     "extract_image_refs",
+    "mask_api_key",
     "test_llm_connection",
 ]

@@ -13,7 +13,7 @@ from typing import Any
 
 from omnidoc.controller.router import EngineRouter, get_router
 from omnidoc.core.config import OmniDocConfig
-from omnidoc.core.document import ConversionStatus, DocumentResult
+from omnidoc.core.document import ConversionStatus, DocumentResult, redact_url_userinfo
 from omnidoc.core.interfaces import EngineInterface
 from omnidoc.processors.pipeline import ProcessingPipeline, default_pipeline
 
@@ -47,6 +47,7 @@ class ConversionController:
         cfg.setdefault("_used_output_names", set())
         t0 = time.perf_counter()
         result = self._convert_with_fallback(source, cfg)
+        result.source = redact_url_userinfo(result.source)
         result = self.pipeline.run(result, cfg)
         self._sync_written_files(result)
         result.elapsed = time.perf_counter() - t0
@@ -72,6 +73,7 @@ class ConversionController:
     ) -> DocumentResult:
         t0 = time.perf_counter()
         result = self._convert_with_fallback(source, cfg)
+        result.source = redact_url_userinfo(result.source)
         result = self.pipeline.run(result, cfg)
         self._sync_written_files(result)
         result.elapsed = time.perf_counter() - t0

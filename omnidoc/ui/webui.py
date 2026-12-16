@@ -162,7 +162,9 @@ def _url_rejected_markdown(rejected: list[str]) -> str:
     so they cannot be routed to the Deep Engine and read the server's local
     filesystem. Use the 文档上传 field for local files instead.
     """
-    items = "\n".join(f"- `{u}`" for u in rejected)
+    from omnidoc.core.document import redact_url_userinfo
+
+    items = "\n".join(f"- `{redact_url_userinfo(u)}`" for u in rejected)
     return (
         "❌ URL 输入框只接受 `http://` 或 `https://` 网页地址。\n\n"
         f"以下条目已被拒绝（请改用左侧「文档」上传框处理本地文件）：\n\n{items}"

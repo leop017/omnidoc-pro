@@ -212,7 +212,9 @@ class ProcessingPipeline:
         try:
             return self.enhancer.enhance(result, config)
         except Exception as e:  # noqa: BLE001 - LLM is optional enrichment
-            result.add_warning(f"LLM enrichment failed: {e}")
+            from omnidoc.ai.llm_service import mask_api_key
+
+            result.add_warning(mask_api_key(f"LLM enrichment failed: {e}", config.get("llm")))
             return result
 
 
