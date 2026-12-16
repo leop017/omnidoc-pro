@@ -138,6 +138,8 @@ omnidoc webui --port 7860
 # 浏览器自动打开 http://127.0.0.1:7860
 ```
 
+**开了系统代理（Windows）**：启动 WebUI 时，OmniDoc 会先把系统代理设置导出为 `HTTP_PROXY` / `HTTPS_PROXY`，再把 `localhost,127.0.0.1,::1` 加进 `NO_PROXY` / `no_proxy`。这样本机地址不走代理，Gradio 启动不会报 502，LLM 请求仍然走系统代理。你自己设置过的代理环境变量（不分大小写）会原样保留，以你的为准；`NO_PROXY` 里已有的条目也会保留。其他系统上，只在设置了代理环境变量时才补充 `NO_PROXY`。
+
 ### Python API
 
 ```python

@@ -25,6 +25,48 @@ def _theme_kwargs() -> dict[str, Any]:
     return {}
 
 
+_LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+_PROXY_SCHEMES = ("http", "https", "all", "ftp")
+
+
+def _prepare_local_proxy_env(environ: Any = None) -> None:
+    """Keep Gradio's requests to 127.0.0.1 off the proxy without losing the proxy.
+
+    On Windows a system proxy (set in Internet Options, read from the
+    registry) also catches Gradio's startup request to ``127.0.0.1``, which
+    then fails with 502. Setting only ``NO_PROXY`` is not enough: once any
+    ``*_proxy`` variable exists, ``urllib.request.getproxies()`` (used by
+    httpx / openai with ``trust_env``) stops reading the registry, so LLM
+    calls would lose the system proxy. So on Windows the registry proxies are
+    read first and exported as ``HTTP_PROXY`` / ``HTTPS_PROXY`` (and
+    ``ALL_PROXY`` / ``FTP_PROXY`` when present), then the local addresses are
+    added to ``NO_PROXY`` / ``no_proxy``. Elsewhere proxies only come from the
+    environment, so the local addresses are added only when a proxy variable
+    is set. A variable the user already set (either case) is never replaced;
+    existing ``NO_PROXY`` entries are kept.
+    """
+    env = os.environ if environ is None else environ
+    if os.name == "nt":
+        import urllib.request
+
+        try:
+            system = urllib.request.getproxies()  # read before touching env
+        except Exception:  # noqa: BLE001 - registry unreadable: export nothing
+            system = {}
+        for scheme in _PROXY_SCHEMES:
+            url = system.get(scheme)
+            upper, lower = f"{scheme.upper()}_PROXY", f"{scheme}_proxy"
+            if url and upper not in env and lower not in env:
+                env[upper] = url
+    elif not any(env.get(f"{s.upper()}_PROXY") or env.get(f"{s}_proxy") for s in _PROXY_SCHEMES):
+        return
+    for name in ("NO_PROXY", "no_proxy"):
+        current = env.get(name) or env.get("no_proxy" if name == "NO_PROXY" else "NO_PROXY") or ""
+        entries = [e.strip() for e in current.split(",") if e.strip()]
+        entries += [h for h in _LOCAL_HOSTS if h not in entries]
+        env[name] = ",".join(entries)
+
+
 def launch_app(
     blocks: gr.Blocks,
     *,
@@ -40,6 +82,7 @@ def launch_app(
         "share": share,
     }
     kwargs.update(_theme_kwargs())
+    _prepare_local_proxy_env()
     blocks.launch(**kwargs)
 
 
