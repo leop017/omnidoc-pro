@@ -355,24 +355,62 @@ def _inside_dir(path, directory) -> bool:
 
 
 def _apply_descriptions(markdown: str, descs: list[str]) -> str:
-    """Append a caption after each *empty-alt* image reference, in order.
+    """Add a caption for each *empty-alt* image reference, in order.
 
     ``descs`` is aligned to the empty-alt refs produced by
     :func:`_describeable_image_refs`; refs that already carry alt text are
-    left untouched — their description (if any) came from the engine, so we
-    must not add a second one.
+    left untouched. A caption is a block (``> 🖼️ ...``), so it goes after
+    the line holding the image, never inside it: inserting it in place would
+    break a link (``[![](a.png)](href)``) or a table row. For a table row it
+    goes after the whole table. A blank line separates the caption from a
+    following non-blank line, which would otherwise be pulled into the quote.
     """
     it = iter(descs)
-
-    def _repl(match: re.Match[str]) -> str:
-        if match.group(1).strip():
-            return match.group(0)
+    pending: dict[int, list[str]] = {}
+    # Same matches, in the same order, as ``_describeable_image_refs`` (a ref
+    # may span lines), each anchored on the line where it ends. The line
+    # number is tracked with a running offset (matches come in order), so the
+    # cost stays linear in the document size.
+    line_no = 0
+    pos = 0
+    for m in _IMAGE_ALT_RE.finditer(markdown):
+        if m.group(1).strip():
+            continue
         desc = next(it, "")
-        if not desc:
-            return match.group(0)
-        return f"{match.group(0)}\n\n> 🖼️ 图片描述：{desc}"
+        if desc:
+            line_no += markdown.count("\n", pos, m.end())
+            pos = m.end()
+            pending.setdefault(line_no, []).append(desc)
+    if not pending:
+        return markdown
+    lines = markdown.split("\n")
 
-    return _IMAGE_ALT_RE.sub(_repl, markdown)
+    def _is_table(line: str) -> bool:
+        return line.lstrip(" >").startswith("|")
+
+    anchor: dict[int, list[str]] = {}
+    table_end = -1  # last line of the table most recently walked
+    for i in sorted(pending):
+        j = i
+        if _is_table(lines[i]):
+            if i <= table_end:
+                j = table_end  # same table: walk it only once
+            else:
+                while j + 1 < len(lines) and _is_table(lines[j + 1]):
+                    j += 1
+                table_end = j
+        anchor.setdefault(j, []).extend(pending[i])
+    out: list[str] = []
+    for i, line in enumerate(lines):
+        out.append(line)
+        captions = anchor.get(i)
+        if not captions:
+            continue
+        for desc in captions:
+            out.extend(["", f"> 🖼️ 图片描述：{desc}"])
+        if i + 1 < len(lines) and lines[i + 1].strip():
+            out.append("")
+    return "\n".join(out)
 
 
 # ── pipeline enhancer (System Rule #3: degrade, never abort) ──

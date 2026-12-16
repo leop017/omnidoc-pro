@@ -215,7 +215,18 @@ class DeepEngine(EngineInterface):
 
         serialized = [self._export(s["content"], output_fmt) for s in built["sheets"]]
         result = DocumentResult(source=source, source_format=_ext(source).lstrip("."), engine=self.name)
-        result.markdown = "\n\n".join(serialized)
+        if output_fmt == "json" and len(serialized) > 1:
+            # Several per-sheet JSON documents joined by blank lines are not
+            # JSON: emit one object shaped like ``convert()``'s payload, minus
+            # the internal file-name key ``sn_clean``. Files stay per sheet.
+            import json
+
+            sheets = [{k: v for k, v in s.items() if k != "sn_clean"} for s in built["sheets"]]
+            result.markdown = json.dumps(
+                {"source": built["source_name"], "sheets": sheets}, ensure_ascii=False, indent=2
+            )
+        else:
+            result.markdown = "\n\n".join(serialized)
         result.document = Document(text=result.markdown)
         result.metadata = dict(built.get("metadata", {}))
         result.metadata["sheets"] = [

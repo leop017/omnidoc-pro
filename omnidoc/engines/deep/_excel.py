@@ -252,6 +252,14 @@ class ExcelBuilder:
         merged_map = {}
         if merged_ranges:
             merged_ranges = self._remap_merged_rows(merged_ranges, df)
+            # Clip merges to the sheet's data columns: a title merged across
+            # the whole row (A1:XFD1) would otherwise widen the table to
+            # 16384 columns. Columns past the data hold no values.
+            ncols = len(df.columns)
+            merged_ranges = [
+                _XlsMergeRange(m.bounds[0], m.bounds[1], min(m.bounds[2], ncols), m.bounds[3])
+                for m in merged_ranges if m.bounds[0] <= ncols
+            ]
             merged_map = self._build_merged_map(merged_ranges)
             mc = max((key[1] for key in merged_map), default=0)
             max_cols = max(max_cols, mc)
