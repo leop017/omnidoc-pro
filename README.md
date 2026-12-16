@@ -138,7 +138,7 @@ omnidoc webui --port 7860
 # 浏览器自动打开 http://127.0.0.1:7860
 ```
 
-**开了系统代理（Windows）**：启动 WebUI 时，OmniDoc 会先把系统代理设置导出为 `HTTP_PROXY` / `HTTPS_PROXY`，再把 `localhost,127.0.0.1,::1` 加进 `NO_PROXY` / `no_proxy`。这样本机地址不走代理，Gradio 启动不会报 502，LLM 请求仍然走系统代理。你自己设置过的代理环境变量（不分大小写）会原样保留，以你的为准；`NO_PROXY` 里已有的条目也会保留。其他系统上，只在设置了代理环境变量时才补充 `NO_PROXY`。
+**开了系统代理（Windows）**：启动 WebUI 时，OmniDoc 会先把系统代理设置导出为 `HTTP_PROXY` / `HTTPS_PROXY`，再把 `localhost,127.0.0.1,::1` 加进 `NO_PROXY` / `no_proxy`。这样本机地址不走代理，Gradio 启动不会报 502，LLM 请求仍然走系统代理。你自己设置过的代理环境变量（不分大小写）会原样保留，以你的为准；`NO_PROXY` 里已有的条目也会保留。其他系统上，只在设置了代理环境变量时才补充 `NO_PROXY`。加了 `--share` 时不导出系统代理：Gradio 的分享隧道（frpc 子进程）会继承这些环境变量并改走代理，socks 代理或只放行 443 的公司代理下会连不上；这时 frpc 和以前一样直连，LLM 请求照常读取系统代理（`--share` 模式下 Gradio 不会因为本机地址 502 而中止启动）。
 
 ### Python API
 

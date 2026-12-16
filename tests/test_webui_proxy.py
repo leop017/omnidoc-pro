@@ -18,7 +18,7 @@ from omnidoc.ui import webui  # noqa: E402
 LOCAL = ["localhost", "127.0.0.1", "::1"]
 
 
-def _run(monkeypatch, env: dict, *, os_name: str, system: dict | None = None) -> dict:
+def _run(monkeypatch, env: dict, *, os_name: str, system: dict | None = None, share: bool = False) -> dict:
     calls = []
 
     def fake_getproxies():
@@ -28,7 +28,7 @@ def _run(monkeypatch, env: dict, *, os_name: str, system: dict | None = None) ->
     with monkeypatch.context() as m:
         m.setattr(urllib.request, "getproxies", fake_getproxies)
         m.setattr(webui.os, "name", os_name)
-        webui._prepare_local_proxy_env(env)
+        webui._prepare_local_proxy_env(env, share=share)
     env["_getproxies_snapshots"] = calls
     return env
 
@@ -127,3 +127,54 @@ def test_wildcard_no_proxy_left_unchanged(monkeypatch, value):
     env = _run(monkeypatch, {"no_proxy": "*", "NO_PROXY": "a.b"}, os_name="nt", system={"http": "http://p:1"})
     assert env["no_proxy"] == "*"
     assert env["NO_PROXY"].split(",") == ["a.b", *LOCAL]
+
+
+# ── --share: the frpc tunnel inherits the environment ────────────
+
+
+def test_windows_share_does_not_export_registry_proxy(monkeypatch):
+    """frpc dials through http_proxy (case-insensitive on Windows): keep env as baseline."""
+    system = {"http": "socks4://127.0.0.1:1080", "https": "socks4://127.0.0.1:1080"}
+    env = _run(monkeypatch, {"PATH": "C:\\x"}, os_name="nt", system=system, share=True)
+    assert env.pop("_getproxies_snapshots") == []  # registry not even read
+    assert env == {"PATH": "C:\\x"}
+
+
+def test_windows_share_with_user_env_proxy_only_merges_no_proxy(monkeypatch):
+    env = _run(
+        monkeypatch, {"HTTPS_PROXY": "http://user:8443"}, os_name="nt",
+        system={"http": "http://registry:1"}, share=True,
+    )
+    assert env["_getproxies_snapshots"] == []
+    assert "HTTP_PROXY" not in env and env["HTTPS_PROXY"] == "http://user:8443"
+    assert env["NO_PROXY"].split(",") == LOCAL
+
+
+def test_posix_share_behaves_as_without_share(monkeypatch):
+    for start in ({"PATH": "/bin"}, {"https_proxy": "http://p:1"}):
+        a = _run(monkeypatch, dict(start), os_name="posix", share=True)
+        b = _run(monkeypatch, dict(start), os_name="posix", share=False)
+        assert a == b
+
+
+@pytest.mark.parametrize("share, exported", [(False, True), (True, False)])
+def test_launch_app_passes_share(monkeypatch, share, exported):
+    for k in list(os.environ):
+        if k.lower().endswith("_proxy"):
+            monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {"http": "http://registry:1"})
+    monkeypatch.setattr(webui.os, "name", "nt")
+    seen = {}
+
+    class _Blocks:
+        def launch(self, **kw):
+            seen["share"] = kw["share"]
+            seen["HTTP_PROXY"] = os.environ.get("HTTP_PROXY")
+
+    try:
+        webui.launch_app(_Blocks(), server_name="127.0.0.1", server_port=7860, inbrowser=False, share=share)
+    finally:
+        for k in ("HTTP_PROXY", "NO_PROXY", "no_proxy"):
+            os.environ.pop(k, None)
+    assert seen["share"] is share
+    assert (seen["HTTP_PROXY"] == "http://registry:1") is exported
