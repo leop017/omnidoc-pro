@@ -4,7 +4,8 @@ Greedily accumulates sentences until the running window reaches
 ``chunk_size`` characters, then emits a chunk and starts a new window that
 reuses up to ``chunk_overlap`` characters of context. Boundary detection
 is heuristic: any of ``.``, ``!``, ``?``, ``。``, ``！``, ``？`` followed by
-whitespace or end-of-string. A single sentence longer than ``chunk_size``
+whitespace or end-of-string; the CJK ``。！？`` also end a sentence when
+followed directly by more text (CJK is not space-delimited). A single sentence longer than ``chunk_size``
 is hard-split into ``chunk_size - chunk_overlap``-character pieces.
 
 ``chunk_size`` is a **target, not a hard cap**: emitted chunks can be
@@ -28,7 +29,17 @@ from omnidoc.core.document import Chunk
 from omnidoc.core.interfaces import ChunkerInterface
 from omnidoc.processors.chunkers.base import coerce_to_document, make_chunk
 
-_BOUNDARY_RE = re.compile(r"(?<=[.!?。！？])\s+")
+# A boundary is (1) any terminator followed by whitespace, or (2) a CJK
+# terminator (``。！？``) followed *directly* by more text: Chinese / Japanese
+# normally put no space after a full stop, so (1) alone never fires there.
+# (2) is zero-width and deliberately does not split before another terminator
+# or a closing quote / bracket, which belongs to the sentence it closes
+# (``他说：“走吧。”`` stays one sentence). ASCII ``.!?`` keep needing
+# whitespace, so ``3.14`` / ``v1.2`` / ``e.g.x`` are never split.
+_NO_SPLIT_BEFORE = "。！？.!?\\s\"'”’」』）)\\]】》〕］"
+_BOUNDARY_RE = re.compile(
+    r"(?<=[.!?。！？])\s+|(?<=[。！？])(?![" + _NO_SPLIT_BEFORE + r"])"
+)
 
 DEFAULT_CHUNK_SIZE = 512
 DEFAULT_OVERLAP = 64

@@ -129,7 +129,7 @@ omnidoc convert slides.pptx --offline
 omnidoc convert 名单.csv --encoding gbk
 ```
 
-`-f` 只接受 `md` / `html` / `json`（不区分大小写），其他值直接报错退出。指定 `--encoding` 后，按该编码解码失败会报错，不会退回自动识别；该参数对 PDF、Office 等二进制文件和网页 URL 不生效。WebUI 的「文本文件编码」与库里的 `cfg.markitdown.charset` 是同一个设置。
+`convert` 的退出码：`0` 至少一个来源成功，`1` 全部失败，`2` 参数错误。批量转换时若需要“有任何一个失败就让脚本报错”，加 `--strict`，此时部分失败返回 `3`。`-f` 只接受 `md` / `html` / `json`（不区分大小写），其他值直接报错退出。指定 `--encoding` 后，按该编码解码失败会报错，不会退回自动识别；该参数对 PDF、Office 等二进制文件和网页 URL 不生效。WebUI 的「文本文件编码」与库里的 `cfg.markitdown.charset` 是同一个设置。
 
 ### WebUI 使用
 
@@ -312,7 +312,7 @@ git push origin vX.Y.Z
 
 ## 📊 版本
 
-当前版本 **0.3.16** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
+当前版本 **0.3.17** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
 
 ## 👤 致谢
 

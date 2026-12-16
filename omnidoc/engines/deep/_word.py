@@ -16,7 +16,7 @@ from typing import Any, Optional
 from docx import Document as DocxDocument
 
 from omnidoc.engines.deep._logger import get_logger
-from omnidoc.engines.deep._utils import clean_filename, html_to_md
+from omnidoc.engines.deep._utils import clean_filename, html_to_md, unescape_redundant_md
 
 # Original default: every cleaning rule active.
 _DEFAULT_RULES: dict[str, bool] = {
@@ -115,7 +115,10 @@ class WordBuilder:
             content = html_to_md(result.value)
         else:
             result = mammoth.convert_to_markdown(buf)
-            content = result.value
+            # mammoth backslash-escapes every punctuation char (e.g. in ids/dates);
+            # drop the escapes that don't affect rendering so ids, dates and
+            # amounts stay searchable. Anything that might matter is kept.
+            content = unescape_redundant_md(result.value)
 
         rules = cleaning_rules if cleaning_rules is not None else _DEFAULT_RULES
         content = WordMdCleaner().clean(content, {"cleaning_rules": rules})

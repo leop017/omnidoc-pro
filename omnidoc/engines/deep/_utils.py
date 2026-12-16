@@ -134,3 +134,142 @@ def html_to_md(html_content: str) -> str:
     for tag in soup(['script', 'style']):
         tag.extract()
     return markdownify.markdownify(str(soup), heading_style=markdownify.ATX).strip()
+
+
+# ---------------------------------------------------------------------------
+# mammoth Markdown de-escaping
+# ---------------------------------------------------------------------------
+#
+# ``mammoth.convert_to_markdown`` backslash-escapes every character in
+# ``\`*_{}[]()#+-.!<>&`` (and ``\`` itself) in *all* text, so a contract number
+# ``PO-2026-0115`` becomes ``PO\-2026\-0115`` and ``1,234.56`` becomes
+# ``1,234\.56``. That renders identically but is poison for RAG: exact-match /
+# BM25 / embedding lookups on amounts, dates and ids no longer match.
+#
+# ``unescape_redundant_md`` removes only the escapes that are *redundant*, i.e.
+# whose removal cannot change how a CommonMark renderer parses the text. Any
+# escape that is (or might be) needed stays. When in doubt it keeps the escape.
+
+_BLOCK_PREFIX_RE = re.compile(r"[ \t]*(?:(?:[-+*]|\d+[.)])[ \t]+)*")
+_ORDERED_PREFIX_RE = re.compile(r"[ \t]*(?:(?:[-+*]|\d+[.)])[ \t]+)*\d{1,9}")
+_ENTITY_RE = re.compile(r"#?[A-Za-z0-9]+;")
+_TRAILING_HASH_RE = re.compile(r"(?:\\#|[ \t])*")
+_LINK_REST_RE = re.compile(r"((?:[^\\\[\]]|\\[^\[\]])*)\\\]")
+_ESCAPE_STRIP_RE = re.compile(r"\\(.)")
+_MD_ESCAPABLE = "\\`*_{}[]()#+-.!<>&"
+
+
+_DELIM_LIKE_RE = re.compile(r"[\s|:+\-]*")
+_BLOCK_PREFIX_MAX = 128  # longer "prefixes" are never real indentation + markers
+
+
+def _trail_start(line: str) -> int:
+    """Index from which ``line`` is only spaces / tabs / ``\\#`` escapes."""
+    j = len(line)
+    while j > 0:
+        if line[j - 1] in " \t":
+            j -= 1
+        elif line[j - 2:j] == "\\#":
+            j -= 2
+        else:
+            break
+    return j
+
+
+def _unescape_md_line(line: str) -> str:
+    # Everything here is O(1) per escape (no slicing of the line, per-line
+    # facts computed once and cached): a single paragraph can be 100s of KB.
+    if "\\" not in line:
+        return line
+    out: list[str] = []
+    drop_close: set[int] = set()  # indexes of ``\]`` whose opener was dropped
+    n = len(line)
+    i = 0
+    in_dest = False
+    delim_like: bool | None = None
+    trail: int | None = None
+    while i < n:
+        c = line[i]
+        if in_dest:
+            # Link / image destination: copied verbatim (parens are balanced
+            # by the escapes mammoth wrote, so touching them could break it).
+            if c == "\\" and i + 1 < n:
+                out.append(line[i:i + 2])
+                i += 2
+                continue
+            out.append(c)
+            if c == ")":
+                in_dest = False
+            i += 1
+            continue
+        if c == "]" and line.startswith("(", i + 1):
+            out.append("](")
+            i += 2
+            in_dest = True
+            continue
+        if c != "\\" or i + 1 >= n or line[i + 1] not in _MD_ESCAPABLE:
+            out.append(c)
+            i += 1
+            continue
+
+        e = line[i + 1]
+        nxt = line[i + 2:i + 3]
+        prev = line[i - 1] if i else ""
+        at_block_start = (
+            i <= _BLOCK_PREFIX_MAX and _BLOCK_PREFIX_RE.fullmatch(line, 0, i) is not None
+        )
+        keep = True
+        if e in "{}":
+            keep = False
+        elif e == "_":
+            keep = not (prev.isalnum() and nxt.isalnum())
+        elif e in ".)":
+            keep = i <= _BLOCK_PREFIX_MAX and _ORDERED_PREFIX_RE.fullmatch(line, 0, i) is not None
+        elif e == "(":
+            keep = prev == "]" or line[max(0, i - 2):i] == "\\]"
+        elif e == "!":
+            keep = line.startswith("[", i + 2) or line.startswith("\\[", i + 2)
+        elif e == "#":
+            if at_block_start:
+                keep = True
+            else:
+                if trail is None:
+                    trail = _trail_start(line)
+                keep = i + 2 >= trail
+        elif e == "+":
+            keep = at_block_start
+        elif e == "-":
+            if at_block_start:
+                keep = True
+            else:
+                if delim_like is None:
+                    delim_like = _DELIM_LIKE_RE.fullmatch(line.replace("\\", "")) is not None
+                keep = delim_like
+        elif e == ">":
+            keep = at_block_start
+        elif e == "<":
+            keep = not (nxt == "" or nxt in " \t=" or nxt.isdigit())
+        elif e == "&":
+            # Entity names are short; a bounded window avoids slicing the rest.
+            window = _ESCAPE_STRIP_RE.sub(r"\1", line[i + 2:i + 98])
+            keep = _ENTITY_RE.match(window) is not None
+        elif e == "[":
+            m = _LINK_REST_RE.match(line, i + 2)
+            if m and m.group(1) not in ("", " ", "x", "X"):
+                after = line[m.end():m.end() + 2]
+                if after[:1] not in ("(", "[", ":") and not after.startswith("\\["):
+                    keep = False
+                    drop_close.add(m.end() - 2)
+        elif e == "]":
+            keep = i not in drop_close
+        # "\\", "`", "*" are always kept.
+        out.append(line[i:i + 2] if keep else e)
+        i += 2
+    return "".join(out)
+
+
+def unescape_redundant_md(text: str) -> str:
+    """Strip mammoth's redundant backslash escapes (see module notes above)."""
+    if "\\" not in text:
+        return text
+    return "\n".join(_unescape_md_line(ln) for ln in text.split("\n"))

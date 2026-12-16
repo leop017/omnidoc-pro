@@ -225,8 +225,14 @@ if typer is not None:
         export_chunks: bool = typer.Option(False, "--export-chunks", help="把分块结果导出为 JSONL 文件"),
         json_out: bool = typer.Option(False, "--json", help="以 JSON 输出全部结果"),
         show_chunks: bool = typer.Option(False, "--show-chunks", help="同时打印分块内容"),
+        strict: bool = typer.Option(
+            False, "--strict", help="批量时只要有来源失败就以退出码 3 结束（默认仅全部失败才返回 1）"
+        ),
     ) -> None:
-        """把一组文档 / URL 转成 RAG 友好的 Markdown（可选分块 + LLM 图像增强）。"""
+        """把一组文档 / URL 转成 RAG 友好的 Markdown（可选分块 + LLM 图像增强）。
+
+        退出码：0 至少一个成功；1 全部失败；2 参数错误；3 部分失败（仅 --strict）。
+        """
         fmt = _normalize_output_fmt(output_fmt)
         if fmt is None:
             typer.echo(f"❌ 不支持的输出格式：{output_fmt}（可选 {'/'.join(_OUTPUT_FMTS)}）")
@@ -289,8 +295,14 @@ if typer is not None:
                 if i:
                     typer.echo("")
                 typer.echo(_render(r, show_chunks))
-        if not any(r.success for r in results):
+        failed = sum(1 for r in results if not r.success)
+        if failed == len(results):
             raise typer.Exit(code=1)
+        if failed and strict:
+            # Opt-in: by default one success keeps the exit code 0 (see the
+            # 0.3.16 notes). stderr keeps --json stdout a pure JSON stream.
+            typer.echo(f"⚠️ {failed}/{len(results)} 个来源转换失败（--strict，退出码 3）", err=True)
+            raise typer.Exit(code=3)
 
     def cmd_test_llm(
         base_url: str = typer.Option("", "--base-url", help="LLM Base URL（或 env OMNIDOC_LLM_BASE_URL）"),

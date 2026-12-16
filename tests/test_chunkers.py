@@ -111,8 +111,9 @@ class TestSentenceChunker(unittest.TestCase):
 
     def test_chinese_punctuation(self):
         chunker = SentenceChunker()
-        # The ported boundary regex requires trailing whitespace after a
-        # CJK terminator, so the test text uses spaces to force a split.
+        # CJK terminators split with or without trailing whitespace; this
+        # text uses spaces to cover the whitespace branch (the unspaced
+        # branch is covered in test_v0317_regression).
         text = "第一句。 第二句！ 第三句？ 第四句。"
         chunks = chunker.chunk(text, {"chunk_size": 200, "chunk_overlap": 20})
         joined = " ".join(c.text for c in chunks)
