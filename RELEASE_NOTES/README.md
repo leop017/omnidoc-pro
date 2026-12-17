@@ -4,6 +4,7 @@
 
 ## 版本
 
+- [0.5.2](./0.5.2.md) — 新增 CLI `--no-clean` / WebUI「关闭默认清洗」，避免发票、对账单中的重复行和 `[n]`、`- n -` 被删；修复 Excel html 表头内连锁合并错位
 - [0.5.1](./0.5.1.md) — 零风险修复：Excel html 两级表头错位、PDF 视觉转写异常时保留原文、分块导出写入失败不中断批处理
 - [0.5.0](./0.5.0.md) — 零风险修复：Deep Engine html/json 输出不再被 Markdown 清洗、docx 数字去转义、纯文本网页原样输出、IDN 域名与非 ASCII 重定向、非 http(s) 网址提示；README 与 CLI 帮助更正；WebUI 署名链接
 - [0.3.19](./0.3.19.md) — 修复 0.3.18 审计与外部审查问题：清洗白名单、多表 JSON、URL 凭据与 API Key 脱敏、JSONL 行分隔符、Word 表格竖线等；Excel 大表提速约 45%；WebUI 加作者署名
