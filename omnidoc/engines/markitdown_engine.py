@@ -333,6 +333,11 @@ def _fetch_via_ip(url: str, ip: str, timeout: float):
     # ``netloc`` carries any ``user:pass@`` userinfo; it must not go into the
     # Host header (malformed host, credentials sent in clear text).
     host_header = parsed.netloc.rpartition("@")[2]
+    server_name = parsed.hostname
+    if not host_header.isascii():
+        # IDN host (e.g. 例子.测试): Host header and SNI need the punycode form.
+        server_name = parsed.hostname.encode("idna").decode("ascii")
+        host_header = server_name + (f":{parsed.port}" if parsed.port else "")
     headers = {"Host": host_header, "User-Agent": "omnidoc/0.2", "Accept": "*/*"}
     pool_kwargs: dict[str, Any] = {
         "timeout": urllib3.Timeout(connect=timeout, read=timeout),
@@ -343,7 +348,7 @@ def _fetch_via_ip(url: str, ip: str, timeout: float):
     pool: urllib3.HTTPConnectionPool
     if is_https:
         pool = urllib3.HTTPSConnectionPool(
-            ip, port, server_hostname=parsed.hostname, **pool_kwargs
+            ip, port, server_hostname=server_name, **pool_kwargs
         )
     else:
         pool = urllib3.HTTPConnectionPool(ip, port, **pool_kwargs)
@@ -564,6 +569,20 @@ def _decode_web(data: bytes, ctype: str) -> str:
         return data.decode("utf-8", errors="replace")
 
 
+class _PlainText(str):
+    """A fetched body that is not HTML and must not go through the HTML converter."""
+
+
+def _looks_like_html(text: str) -> bool:
+    """True for a whole HTML document served with a text/plain label.
+
+    Skips leading whitespace, ``<!-- comments -->`` and ``<?xml ...?>``, then
+    checks for ``<!doctype html`` or ``<html``. A bare fragment returns False.
+    """
+    head = re.sub(r"\A(?:\s|<!--.*?-->|<\?xml.*?\?>)+", "", text, flags=re.DOTALL)
+    return head[:200].lower().startswith(("<!doctype html", "<html"))
+
+
 def _fetch_safe_html(url: str, timeout: float = _FETCH_TIMEOUT) -> str:
     """Fetch a URL's content with full SSRF protection; return the raw HTML.
 
@@ -593,6 +612,12 @@ def _fetch_safe_html(url: str, timeout: float = _FETCH_TIMEOUT) -> str:
             location = resp.headers.get("Location", "")
             if not location:
                 raise ValueError("重定向缺少 Location 头")
+            # Header bytes arrive decoded as latin-1; servers that send a raw
+            # non-ASCII path almost always mean UTF-8, so re-decode it.
+            try:
+                location = location.encode("latin-1").decode("utf-8")
+            except UnicodeError:
+                pass  # not UTF-8: keep the latin-1 reading
             current = urljoin(current, location)
             continue
         if resp.status >= 400:
@@ -605,7 +630,12 @@ def _fetch_safe_html(url: str, timeout: float = _FETCH_TIMEOUT) -> str:
         # BOM > header charset > <meta charset> > UTF-8, with browser
         # (WHATWG) label handling; a misspelled / unknown / binary codec
         # name never aborts the conversion (see ``_decode_web``).
-        return _decode_web(data, ctype)
+        text = _decode_web(data, ctype)
+        # Plain text / Markdown is returned as-is: the HTML converter would drop
+        # indentation, swallow ``<T>`` and escape ``_`` / ``*``.
+        if mime in ("text/plain", "text/markdown") and not _looks_like_html(text):
+            return _PlainText(text)
+        return text
     raise ValueError(f"重定向次数超过 {_MAX_REDIRECTS}")
 
 
@@ -707,6 +737,8 @@ class MarkItDownEngine(EngineInterface):
         )
         if "://" in source:
             html = _fetch_safe_html(source)
+            if isinstance(html, _PlainText):
+                return str(html)
             result = md.convert_stream(
                 io.BytesIO(html.encode("utf-8")), file_extension=".html", url=source
             )
@@ -732,7 +764,15 @@ class MarkItDownEngine(EngineInterface):
         t0 = time.perf_counter()
         vision_meta = None
         try:
-            if "://" in source and not _is_safe_url(source):
+            scheme = source.split("://", 1)[0].strip().lower() if "://" in source else ""
+            if scheme and scheme not in ("http", "https"):
+                # ftp://, file://... were reported as a private-IP (SSRF)
+                # block, which sends the user looking for the wrong problem.
+                msg = f"仅支持 http:// 或 https:// 网址，不支持 {scheme}://"
+                result.status = ConversionStatus.ERROR
+                result.add_error(msg)
+                result.markdown = f"## ⚠️ {shown}\n\n_{msg}_\n"
+            elif "://" in source and not _is_safe_url(source):
                 result.status = ConversionStatus.ERROR
                 result.add_warning("已阻止：该地址解析为内网 / 保留 IP（SSRF 防护）")
                 result.markdown = f"## ⚠️ {shown}\n\n_已阻止：该地址解析为内网 / 保留 IP（SSRF 防护）_\n"

@@ -495,10 +495,12 @@ class TestCommentHeaderNames:
 class TestWebUISignature:
     def test_signature_has_author_repo_and_version(self):
         import omnidoc
-        from omnidoc.ui.webui import REPO_URL, _signature_markdown
+        from omnidoc.ui.webui import AUTHOR_URL, REPO_URL, _signature_markdown
 
         sig = _signature_markdown()
-        assert "Made by Leopold" in sig
+        assert "Made by " in sig and ">Leopold</a>" in sig
+        assert AUTHOR_URL == "https://leopold.loc.cc"
+        assert f'href="{AUTHOR_URL}"' in sig
         assert REPO_URL == "https://github.com/leop017/omnidoc-pro"
         assert f'href="{REPO_URL}"' in sig
         assert f"v{omnidoc.__version__}" in sig
@@ -508,4 +510,4 @@ class TestWebUISignature:
 
         app = build_app()
         texts = [getattr(b, "value", "") or "" for b in app.blocks.values()]
-        assert any("Made by Leopold" in str(t) for t in texts)
+        assert any(">Leopold</a>" in str(t) for t in texts)

@@ -22,7 +22,7 @@
 
 | 特性 | 说明 |
 |------|------|
-| **深度解析** | Word（`.docx`）/ Excel（`.xlsx`）结构化深度解析，保留表格、列表、代码块 |
+| **深度解析** | Word（`.docx`）/ Excel（`.xlsx`）结构化深度解析，保留表格、列表、代码块（Word 默认 Markdown 输出不保留表格结构，需要表格请加 `--enhanced-md` 或用 `-f html` / `-f json`） |
 | **广度覆盖** | PDF / PPT / 图片 / 音频 / HTML / CSV / EPUB / 网页 URL 等 15+ 格式（MarkItDown 引擎） |
 | **优雅降级** | 深度引擎失败自动降级到广度引擎，单个文件出错不中断整批处理 |
 | **RAG 分块** | 内置 4 种分块策略（固定大小 / 句子 / Markdown 结构 / 按 token），输出带元数据 |
@@ -242,8 +242,8 @@ for chunk in result.chunks:
 |------|------|------|
 | 深度 | `.docx` `.doc` `.xls` `.xlsx` | DeepEngine（python-docx / openpyxl / pandas） |
 | 广度 | PDF `.pdf` | MarkItDownEngine |
-| 广度 | PPT `.ppt` `.pptx` | MarkItDownEngine |
-| 广度 | 图片 `.png` `.jpg` `.jpeg` `.webp` `.gif` | MarkItDownEngine |
+| 广度 | PPT `.pptx` | MarkItDownEngine |
+| 广度 | 图片 `.png` `.jpg` `.jpeg` | MarkItDownEngine |
 | 广度 | 音频 `.mp3` `.wav` `.m4a` | MarkItDownEngine（需 `[markitdown-all]`；mp3 / m4a 另需 ffmpeg。转写会把音频上传到 Google 语音识别服务，默认按英语识别） |
 | 广度 | 网页 `http(s)://...` | MarkItDownEngine（SSRF 防护；页面解压后超过 100 MB 即停止抓取） |
 | 广度 | HTML `.html` `.htm` | MarkItDownEngine |
@@ -277,7 +277,7 @@ omnidoc/
 ├── core/         # OmniDocConfig / Document / Chunk / 接口
 ├── engines/      # DeepEngine（深度）+ MarkItDownEngine（广度 + SSRF 防护）
 ├── controller/   # EngineRouter（路由/降级链）+ ConversionController（唯一入口）
-├── processors/   # 清洗 + 3 种分块器 + LlmEnhancer
+├── processors/   # 清洗 + 4 种分块器 + LlmEnhancer
 ├── ai/           # LLM 服务（连接探测 / 图像描述 / 限流）
 └── ui/           # CLI（Typer）+ WebUI（Gradio）薄壳
 ```
@@ -355,7 +355,7 @@ git push origin vX.Y.Z
 
 ## 📊 版本
 
-当前版本 **0.3.19** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
+当前版本 **0.5.0** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
 
 ## 👤 致谢
 

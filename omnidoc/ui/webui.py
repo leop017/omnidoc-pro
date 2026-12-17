@@ -407,6 +407,11 @@ def _on_convert(
         if r.warnings:
             line += " · ⚠️ " + " | ".join(r.warnings)
         status_lines.append(line)
+    if rejected_urls:
+        # Valid sources were converted, but the rejected URL lines must not
+        # disappear without a word.
+        md_parts.insert(0, _url_rejected_markdown(rejected_urls))
+        status_lines.append(f"⚠️ 已忽略 {len(rejected_urls)} 个非 http(s) 的 URL 条目")
     md = "\n\n---\n\n".join(md_parts)
     downloads = _write_downloads(results, out_dir, used_names) + _write_chunks(
         results, out_dir, used_names
@@ -416,13 +421,15 @@ def _on_convert(
 
 
 REPO_URL = "https://github.com/leop017/omnidoc-pro"
+AUTHOR_URL = "https://leopold.loc.cc"
 
 
 def _signature_markdown() -> str:
     """WebUI 底部署名。"""
     return (
         f"<div style=\"text-align:center;opacity:0.7;font-size:0.9em\">"
-        f"Made by Leopold · <a href=\"{REPO_URL}\" target=\"_blank\">GitHub</a>"
+        f"Made by <a href=\"{AUTHOR_URL}\" target=\"_blank\">Leopold</a>"
+        f" · <a href=\"{REPO_URL}\" target=\"_blank\">GitHub</a>"
         f" · v{__version__}</div>"
     )
 
