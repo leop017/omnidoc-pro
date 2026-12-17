@@ -470,10 +470,11 @@ class ExcelBuilder:
 
         # HTML clips a rowspan at the end of its row group, so <thead> must
         # hold every row a header merge covers.
-        head_rows = max(
-            (i.rowspan for (r, _), i in merged_map.items() if r == 1 and i.is_master),
-            default=1,
-        )
+        # A merge starting inside the header may push the boundary further down.
+        head_rows = 1
+        for (r, _), i in sorted(merged_map.items()):
+            if i.is_master and r <= head_rows:
+                head_rows = max(head_rows, i.max_row)
         source_name = html_mod.escape(source_name)
         return (
             f'<table border="1" class="excel-data" id="data-table" '
