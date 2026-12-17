@@ -20,6 +20,7 @@ from __future__ import annotations
 import html as html_mod
 import json
 import random
+import sys
 
 import pytest
 
@@ -470,10 +471,14 @@ class TestCommentHeaderNames:
 
         d = Docx()
         d.add_paragraph("hi")
-        p = tmp_path / "re--port-->x.docx"
+        # Windows 文件名不允许 ">"，那里只测 "--"；其他平台额外覆盖 "-->"
+        name = "re--port--x.docx" if sys.platform == "win32" else "re--port-->x.docx"
+        p = tmp_path / name
         d.save(str(p))
         header = _convert(p).markdown.splitlines()[0]
-        assert header.count("-->") == 1 and header.endswith("-->")
+        assert header.startswith("<!--") and header.endswith("-->")
+        assert header.count("-->") == 1
+        assert "--" not in header[len("<!--") : -len("-->")]
 
     def test_plain_names_unchanged(self, tmp_path):
         import openpyxl
@@ -485,3 +490,22 @@ class TestCommentHeaderNames:
         wb.save(str(tmp_path / "my-file.xlsx"))
         md = _convert(tmp_path / "my-file.xlsx").markdown
         assert md.splitlines()[0] == "<!-- source: my-file.xlsx | sheet: Sheet-1 | rows: 1 | cols: 1 -->"
+
+
+class TestWebUISignature:
+    def test_signature_has_author_repo_and_version(self):
+        import omnidoc
+        from omnidoc.ui.webui import REPO_URL, _signature_markdown
+
+        sig = _signature_markdown()
+        assert "Made by Leopold" in sig
+        assert REPO_URL == "https://github.com/leop017/omnidoc-pro"
+        assert f'href="{REPO_URL}"' in sig
+        assert f"v{omnidoc.__version__}" in sig
+
+    def test_build_app_includes_signature(self):
+        from omnidoc.ui.webui import build_app
+
+        app = build_app()
+        texts = [getattr(b, "value", "") or "" for b in app.blocks.values()]
+        assert any("Made by Leopold" in str(t) for t in texts)
