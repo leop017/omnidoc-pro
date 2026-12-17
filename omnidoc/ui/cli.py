@@ -100,6 +100,7 @@ def _build_config(
     pdf_vision: bool = False,
     pdf_vision_max_pages: int = 50,
     encoding: str = "",
+    no_clean: bool = False,
 ) -> OmniDocConfig:
     cfg = OmniDocConfig(
         output_fmt=output_fmt,
@@ -118,6 +119,7 @@ def _build_config(
         pdf_vision, pdf_vision_max_pages,
     )
     cfg.markitdown.charset = (encoding or "").strip()
+    cfg.cleaning.enabled = not no_clean
     return cfg
 
 
@@ -227,6 +229,10 @@ if typer is not None:
             "", "--encoding",
             help="文本文件（.csv/.txt/.md/.html 等）的编码，如 gbk；留空则自动识别（很短的非 UTF-8 文件可能识别错）",
         ),
+        no_clean: bool = typer.Option(
+            False, "--no-clean",
+            help="关闭默认清洗（去页码、去连续重复行、合并空行、规整空格），原样保留内容；适合发票、对账单等",
+        ),
         output_dir: str = typer.Option("", "--output-dir", help="结果文件落地目录（深度引擎写盘）"),
         export_chunks: bool = typer.Option(False, "--export-chunks", help="把分块结果导出为 JSONL 文件"),
         json_out: bool = typer.Option(False, "--json", help="以 JSON 输出全部结果"),
@@ -247,7 +253,7 @@ if typer is not None:
             fmt, enhanced_md, not no_deep_first, not no_fallback,
             chunk, chunk_strategy, chunk_size, chunk_overlap, chunk_max_size,
             offline, llm, llm_base_url, llm_api_key, llm_model, llm_prompt, llm_provider,
-            pdf_vision, pdf_vision_max_pages, encoding,
+            pdf_vision, pdf_vision_max_pages, encoding, no_clean,
         )
         if pdf_vision and not llm and not offline:
             typer.echo("❌ --pdf-vision 需要同时启用 --llm 并配置模型")

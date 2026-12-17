@@ -216,6 +216,7 @@ def _build_config(
     llm_provider: str = "",
     pdf_vision: bool = False,
     encoding: str = "",
+    no_clean: bool = False,
 ) -> OmniDocConfig:
     cfg = OmniDocConfig(
         output_fmt=output_fmt,
@@ -237,6 +238,7 @@ def _build_config(
     cfg.llm.provider = llm_provider or _default_llm_provider()
     cfg.llm.pdf_vision = bool(pdf_vision)
     cfg.markitdown.charset = (encoding or "").strip()
+    cfg.cleaning.enabled = not bool(no_clean)
     return cfg
 
 
@@ -333,6 +335,7 @@ def _on_convert(
     llm_provider="",
     pdf_vision=False,
     encoding="",
+    no_clean=False,
 ):
     """Convert every uploaded file / URL via the controller (batch-safe)."""
     # gr.File(type="filepath") hands the callback plain path *strings*;
@@ -377,7 +380,7 @@ def _on_convert(
         output_fmt, enhanced_md, deep_first, allow_fallback,
         chunking_enabled, chunk_strategy, chunk_size, chunk_overlap, chunk_max_size,
         offline_mode, llm_enabled, llm_base_url, llm_api_key, llm_model, llm_prompt, llm_provider,
-        pdf_vision, encoding,
+        pdf_vision, encoding, no_clean,
     )
     out_dir = tempfile.mkdtemp(prefix="omnidoc_webui_")
     cfg.output_dir = out_dir
@@ -459,6 +462,9 @@ def build_app() -> gr.Blocks:
                     enhanced_md = gr.Checkbox(False, label="增强 Markdown（经 HTML 构建器）")
                     deep_first = gr.Checkbox(True, label="Word/Excel 优先走深度引擎")
                     allow_fallback = gr.Checkbox(True, label="失败时降级到 MarkItDown")
+                    no_clean = gr.Checkbox(
+                        False, label="关闭默认清洗（保留页码、重复行等原始内容，适合发票、对账单）"
+                    )
                     offline_mode = gr.Checkbox(False, label="离线模式（跳过 LLM 增强；网页抓取与音频转写仍会联网）")
                     chunking_enabled = gr.Checkbox(False, label="启用 RAG 分块")
                     chunk_strategy = gr.Radio(["fixed", "sentence", "markdown", "token"], value="fixed", label="分块策略")
@@ -513,7 +519,7 @@ def build_app() -> gr.Blocks:
                 chunking_enabled, chunk_strategy, chunk_size, chunk_overlap,
                 chunk_max_size,
                 offline_mode, llm_enabled, llm_base_url, llm_api_key, llm_model, llm_prompt,
-                llm_provider, pdf_vision, encoding],
+                llm_provider, pdf_vision, encoding, no_clean],
         outputs=[md_out, status_box, count_box, file_out],
     )
     return app
