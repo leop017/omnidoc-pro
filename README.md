@@ -243,7 +243,7 @@ for chunk in result.chunks:
 | 深度 | `.docx` `.doc` `.xls` `.xlsx` | DeepEngine（python-docx / openpyxl / pandas） |
 | 广度 | PDF `.pdf` | MarkItDownEngine |
 | 广度 | PPT `.ppt` `.pptx` | MarkItDownEngine |
-| 广度 | 图片 `.png` `.jpg` `.jpeg` `.webp` `.gif` | MarkItDownEngine |
+| 广度 | 图片 `.png` `.jpg` `.jpeg` | MarkItDownEngine |
 | 广度 | 音频 `.mp3` `.wav` `.m4a` | MarkItDownEngine（需 `[markitdown-all]`；mp3 / m4a 另需 ffmpeg。转写会把音频上传到 Google 语音识别服务，默认按英语识别） |
 | 广度 | 网页 `http(s)://...` | MarkItDownEngine（SSRF 防护；页面解压后超过 100 MB 即停止抓取） |
 | 广度 | HTML `.html` `.htm` | MarkItDownEngine |
@@ -277,7 +277,7 @@ omnidoc/
 ├── core/         # OmniDocConfig / Document / Chunk / 接口
 ├── engines/      # DeepEngine（深度）+ MarkItDownEngine（广度 + SSRF 防护）
 ├── controller/   # EngineRouter（路由/降级链）+ ConversionController（唯一入口）
-├── processors/   # 清洗 + 3 种分块器 + LlmEnhancer
+├── processors/   # 清洗 + 4 种分块器 + LlmEnhancer
 ├── ai/           # LLM 服务（连接探测 / 图像描述 / 限流）
 └── ui/           # CLI（Typer）+ WebUI（Gradio）薄壳
 ```

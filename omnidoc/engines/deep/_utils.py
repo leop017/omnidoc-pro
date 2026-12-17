@@ -237,7 +237,13 @@ def _unescape_md_line(line: str) -> str:
         elif e == "_":
             keep = not (prev.isalnum() and nxt.isalnum())
         elif e in ".)":
-            keep = i <= _BLOCK_PREFIX_MAX and _ORDERED_PREFIX_RE.fullmatch(line, 0, i) is not None
+            # ``1.`` / ``1)`` only starts a list when a space, tab or the end of
+            # the line follows, so ``5\.00`` / ``3\.2`` can drop the escape.
+            keep = (
+                nxt in ("", " ", "\t", "\r")
+                and i <= _BLOCK_PREFIX_MAX
+                and _ORDERED_PREFIX_RE.fullmatch(line, 0, i) is not None
+            )
         elif e == "(":
             keep = prev == "]" or line[max(0, i - 2):i] == "\\]"
         elif e == "!":

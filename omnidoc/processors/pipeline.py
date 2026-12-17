@@ -143,6 +143,13 @@ class ProcessingPipeline:
             return
         if not result.markdown:
             return
+        # The Deep Engine's ``-f html`` / ``-f json`` output is HTML / JSON,
+        # not Markdown (its builders clean only the md path). The Markdown
+        # cleaner would collapse spaces inside JSON strings and HTML cells and
+        # drop a cell line such as ``[1]`` or ``Page 3``, so the preview,
+        # ``--json`` and chunks would differ from the file the engine wrote.
+        if result.engine == "deep" and str(config.get("output_fmt") or "md").lower() in ("html", "json"):
+            return
         fmt = f".{(result.source_format or '').lower()}"
         is_url = "://" in (result.source or "")
         # A cleaner may declare the source formats it is designed for (the
