@@ -779,11 +779,16 @@ class MarkItDownEngine(EngineInterface):
             else:
                 result.markdown = self._convert(source, config)
                 if pdf_vision.is_enabled(source, config):
-                    result.markdown, vision_warnings, vision_meta = pdf_vision.apply_pdf_vision(
-                        source, result.markdown, config
-                    )
-                    for w in vision_warnings:
-                        result.add_warning(w)
+                    try:
+                        result.markdown, vision_warnings, vision_meta = pdf_vision.apply_pdf_vision(
+                            source, result.markdown, config
+                        )
+                        for w in vision_warnings:
+                            result.add_warning(w)
+                    except Exception as e:  # noqa: BLE001 - keep the text MarkItDown already extracted
+                        result.add_warning(
+                            mask_api_key(f"PDF 视觉转写失败，保留原文本：{type(e).__name__}: {e}", config.get("llm"))
+                        )
                 # MarkItDown swallows per-file conversion failures (empty
                 # payload) or falls back to echoing the raw binary bytes —
                 # both must count as conversion failures, otherwise the
