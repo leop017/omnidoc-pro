@@ -468,12 +468,20 @@ class ExcelBuilder:
                     cells.append(f"<td>{cell_value}</td>")
             html_rows.append(f'<tr data-row="{row_idx}">' + "".join(cells) + "</tr>")
 
+        # HTML clips a rowspan at the end of its row group, so <thead> must
+        # hold every row a header merge covers.
+        head_rows = max(
+            (i.rowspan for (r, _), i in merged_map.items() if r == 1 and i.is_master),
+            default=1,
+        )
         source_name = html_mod.escape(source_name)
         return (
             f'<table border="1" class="excel-data" id="data-table" '
             f'data-sheet="{html_mod.escape(sheet_name)}"'
-            f' data-source="{source_name}">\n<thead>\n{html_rows[0]}\n</thead>\n<tbody>\n'
-            + "\n".join(html_rows[1:]) + "\n</tbody>\n</table>"
+            f' data-source="{source_name}">\n<thead>\n'
+            + "\n".join(html_rows[:head_rows])
+            + "\n</thead>\n<tbody>\n"
+            + "\n".join(html_rows[head_rows:]) + "\n</tbody>\n</table>"
         )
 
     @staticmethod

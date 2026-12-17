@@ -286,6 +286,7 @@ if typer is not None:
             from omnidoc.core.document import export_chunks_jsonl, output_name_key, safe_download_stem
 
             used: set[str] = set()
+            export_failed = False
             for r in results:
                 if not r.chunks:
                     continue
@@ -295,7 +296,12 @@ if typer is not None:
                     output_dir or ".",
                     _unique_cli_name(safe_download_stem(r.source), "chunks.jsonl", used),
                 )
-                export_chunks_jsonl(r, path)
+                try:
+                    export_chunks_jsonl(r, path)
+                except OSError as e:
+                    export_failed = True
+                    typer.echo(f"❌ 分块导出失败 {path}：{e}", err=True)
+                    continue
                 # Route the human-facing progress note to stderr so that, when
                 # --json is also requested, stdout stays a pure JSON stream that
                 # downstream `json.loads(sys.stdin)` can consume.
@@ -307,6 +313,8 @@ if typer is not None:
                 if i:
                     typer.echo("")
                 typer.echo(_render(r, show_chunks))
+        if export_chunks and export_failed:
+            raise typer.Exit(code=1)
         failed = sum(1 for r in results if not r.success)
         if failed == len(results):
             raise typer.Exit(code=1)
