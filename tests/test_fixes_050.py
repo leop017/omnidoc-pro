@@ -112,3 +112,20 @@ def test_export_chunks_oserror_keeps_batch(tmp_path, monkeypatch):
     start = stdout.index("[")
     data = json.loads(stdout[start:])
     assert [d["success"] for d in data] == [True, True]
+
+
+def test_excel_html_thead_follows_merge_starting_inside_header(tmp_path):
+    openpyxl = pytest.importorskip("openpyxl")
+    from omnidoc.engines.deep._excel import ExcelBuilder
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    for row in (["a", "b", "c"], [None, "x", 1], ["y", None, 2], ["z", "w", 3]):
+        ws.append(row)
+    ws.merge_cells("A1:A2")
+    ws.merge_cells("B2:B3")
+    path = tmp_path / "chain.xlsx"
+    wb.save(str(path))
+    html = ExcelBuilder().build(str(path), "html")["sheets"][0]["content"]
+    thead = html.split("<thead>")[1].split("</thead>")[0]
+    assert thead.count("<tr") == 3
