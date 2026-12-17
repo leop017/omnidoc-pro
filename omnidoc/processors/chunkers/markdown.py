@@ -22,16 +22,24 @@ from omnidoc.processors.markdown_fences import is_fence_opener
 # instead of swallowing the next line as its title. The trailing ``\s*$`` is
 # unchanged, so match spans (and chunk offsets) of ordinary headings are too.
 _HEADING_RE = re.compile(r"^(#{1,6})(?:[^\S\n]+(.*?)|(?=\n))\s*$", re.MULTILINE)
+# Optional ATX closing sequence (``## Title ##``): a ``#`` run preceded by a
+# space / tab (or forming the whole title) and followed only by spaces / tabs.
+# Per CommonMark it is not part of the heading text.
+# The lookbehind starts a match only at the beginning of a space / tab run,
+# keeping ``re.sub`` linear on long whitespace runs.
+_CLOSING_HASHES_RE = re.compile(r"(?:^|(?<![ \t])[ \t]+)#+[ \t]*$")
 # A line opening or closing a fenced code block (``` or ~~~).
 _FENCE_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})", re.MULTILINE)
 
 
-def _fenced_ranges(text: str) -> list[tuple[int, int]]:
+def _fenced_ranges(text: str, closed_only: bool = False) -> list[tuple[int, int]]:
     """Return ``(start, end)`` offsets of fenced code blocks in ``text``.
 
     A ``# comment`` line inside a code block is not a heading; without this,
     shell / Python snippets were split mid-block into fake sections. An
-    unclosed fence runs to the end of the text (CommonMark behaviour).
+    unclosed fence runs to the end of the text (CommonMark behaviour), unless
+    ``closed_only`` is set, in which case only blocks with a closing fence
+    are returned.
     """
     ranges: list[tuple[int, int]] = []
     open_at: int | None = None
@@ -54,7 +62,7 @@ def _fenced_ranges(text: str) -> list[tuple[int, int]]:
                 continue
             ranges.append((open_at, m.end()))
             open_at = None
-    if open_at is not None:
+    if open_at is not None and not closed_only:
         ranges.append((open_at, len(text)))
     return ranges
 
@@ -95,7 +103,7 @@ def _heading_elements_from_text(text: str) -> list[Element]:
         elements.append(
             Element(
                 "heading",
-                m.group(2) or "",
+                _CLOSING_HASHES_RE.sub("", m.group(2) or ""),
                 metadata={"level": len(m.group(1)), "start": start, "end": m.end()},
             )
         )

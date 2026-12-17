@@ -11,6 +11,7 @@ the engine decides whether to serialise in-memory or persist to ``output_dir``.
 from __future__ import annotations
 
 import html as html_mod
+import re
 from pathlib import Path
 from typing import Any, Optional
 
@@ -597,10 +598,20 @@ class ExcelBuilder:
                 self.logger.error("工作表转换失败 [%s]: %s", sn, str(e))
                 errors.append((sn, str(e)))
 
+        uncached: list[tuple] = []
+        # Sheets skipped as empty are checked too: a sheet holding only
+        # uncached formulas reads as empty, and that is the case to explain.
+        check = [s["sheet"] for s in out_sheets] + [
+            sn for sn, _ in skipped if sn in all_sheets
+        ]
+        if ext == ".xlsx" and check:
+            uncached = _uncached_formula_cells(input_path, check)
+
         return {
             "sheets": out_sheets,
             "errors": errors,
             "skipped": skipped,
+            "uncached_formulas": uncached,
             "stem": stem,
             "source_name": source_name,
             "metadata": {
@@ -652,7 +663,7 @@ def _html_document(table_html: str, sheet_name: str) -> str:
 
 
 def _generate_json_data(rows_data: list, merged_map: dict, sheet_name: str) -> dict:
-    if not rows_data or len(rows_data) < 2:
+    if not rows_data:
         return {
             "metadata": {"sheet": sheet_name, "total_rows": 0, "total_columns": 0, "headers": [], "merged_cells": []},
             "data": [],
@@ -730,3 +741,85 @@ def _generate_json_data(rows_data: list, merged_map: dict, sheet_name: str) -> d
         },
         "data": records,
     }
+
+
+_SML_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+_PKG_REL_NS = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+
+
+def _uncached_formula_cells(input_path: str, sheet_names: list[str], sample: int = 3) -> list[tuple]:
+    """``[(sheet, count, first_coords)]`` for formula cells saved without a
+    cached result.
+
+    The readers load cached values (``data_only``), so a formula cell written
+    by a program that never calculated it (openpyxl, many report exporters)
+    comes out empty. That looks exactly like a genuinely empty cell, so it is
+    reported as a warning. A ``t="str"`` cell with an empty value is a formula
+    that really returned ``""`` and is not reported. Detection is best effort:
+    any problem reading the package returns ``[]`` and never affects the
+    conversion.
+    """
+    import posixpath
+    import zipfile
+
+    from openpyxl.xml.functions import fromstring, iterparse
+
+    found: list[tuple] = []
+    try:
+        with zipfile.ZipFile(input_path) as zf:
+            wb = fromstring(zf.read("xl/workbook.xml"))
+            rels = fromstring(zf.read("xl/_rels/workbook.xml.rels"))
+            targets = {r.get("Id"): r.get("Target") for r in rels.iter(f"{_PKG_REL_NS}Relationship")}
+            parts = {}
+            for sheet in wb.iter(f"{_SML_NS}sheet"):
+                target = targets.get(sheet.get(f"{_REL_NS}id"))
+                if target:
+                    parts[sheet.get("name")] = (
+                        target.lstrip("/") if target.startswith("/")
+                        else posixpath.normpath(posixpath.join("xl", target))
+                    )
+            for sn in sheet_names:
+                part = parts.get(sn)
+                if not part or part not in zf.namelist():
+                    continue
+                if not _has_formula_tag(zf, part):
+                    continue  # fast path: no <f> element, nothing to parse
+                count = 0
+                coords: list[str] = []
+                with zf.open(part) as fh:
+                    for _event, el in iterparse(fh):
+                        if el.tag == f"{_SML_NS}c":
+                            # inlineStr keeps its result in <is>, not <v>.
+                            if el.get("t") != "inlineStr" and el.find(f"{_SML_NS}f") is not None:
+                                v = el.find(f"{_SML_NS}v")
+                                if v is None or (not v.text and el.get("t") != "str"):
+                                    count += 1
+                                    if len(coords) < sample:
+                                        coords.append(el.get("r") or "?")
+                            el.clear()
+                        elif el.tag == f"{_SML_NS}row":
+                            el.clear()
+                if count:
+                    found.append((sn, count, coords))
+    except Exception as e:  # best effort: never fail a conversion over a diagnostic
+        get_logger().debug("公式缓存值检查失败： %s", e)
+        return []
+    return found
+
+
+# Any-prefix ``<f>`` start tag; a cell whose sheet part has none needs no parse.
+_F_TAG = re.compile(rb"<(?:[A-Za-z_][\w.-]*:)?f[\s/>]")
+
+
+def _has_formula_tag(zf, part: str) -> bool:
+    """Cheap byte scan of a sheet part for an ``<f>`` start tag."""
+    tail = b""
+    with zf.open(part) as fh:
+        while True:
+            chunk = fh.read(1 << 20)
+            if not chunk:
+                return False
+            if _F_TAG.search(tail + chunk):
+                return True
+            tail = chunk[-64:]

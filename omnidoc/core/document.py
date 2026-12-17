@@ -179,7 +179,8 @@ def safe_download_stem(source: str) -> str:
     import re
     from urllib.parse import urlparse
 
-    if source.startswith(("http://", "https://")):
+    # Schemes are case-insensitive (``HTTPS://`` is fetched like ``https://``).
+    if source[:8].lower().startswith(("http://", "https://")):
         parsed = urlparse(source)
         # Drop ``user:pass@`` so credentials never end up in a file name.
         raw = (parsed.netloc.rpartition("@")[2] + parsed.path).rstrip("/")

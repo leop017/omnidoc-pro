@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import bisect
 import mimetypes
 import os
 import re
@@ -250,10 +251,32 @@ def _describeable_image_refs(markdown: str) -> list[tuple[str, str]]:
     The *bare* url is what the vision API needs; the full Markdown
     reference (``group(0)``) is what gets replaced in the output.
     """
+    return [(m.group(0), _bare_image_url(m.group(2))) for m in _empty_alt_matches(markdown or "")]
+
+
+def _empty_alt_matches(markdown: str) -> list[re.Match]:
+    """Empty-alt image matches, in order, outside closed fenced code blocks.
+
+    ``![](x.png)`` inside a fenced code block is example code, not an image:
+    describing it would send it to the LLM and insert a caption line *inside*
+    the code block. Only blocks with a closing fence are skipped, so text
+    after a stray unclosed fence keeps its captions as before. Shared by
+    :func:`_describeable_image_refs` and :func:`_apply_descriptions` so the
+    descriptions stay aligned with the refs.
+    """
+    from omnidoc.processors.chunkers.markdown import _fenced_ranges
+
+    fenced = _fenced_ranges(markdown, closed_only=True) if "```" in markdown or "~~~" in markdown else []
+    starts = [fs for fs, _ in fenced]
+
+    def _in_fence(pos: int) -> bool:
+        k = bisect.bisect_right(starts, pos) - 1
+        return k >= 0 and pos < fenced[k][1]
+
     return [
-        (m.group(0), _bare_image_url(m.group(2)))
-        for m in _IMAGE_ALT_RE.finditer(markdown or "")
-        if not m.group(1).strip()
+        m
+        for m in _IMAGE_ALT_RE.finditer(markdown)
+        if not m.group(1).strip() and not _in_fence(m.start())
     ]
 
 
@@ -395,9 +418,7 @@ def _apply_descriptions(markdown: str, descs: list[str]) -> str:
     # cost stays linear in the document size.
     line_no = 0
     pos = 0
-    for m in _IMAGE_ALT_RE.finditer(markdown):
-        if m.group(1).strip():
-            continue
+    for m in _empty_alt_matches(markdown):
         desc = next(it, "")
         if desc:
             line_no += markdown.count("\n", pos, m.end())

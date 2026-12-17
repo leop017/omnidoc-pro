@@ -34,7 +34,10 @@ def get_excel_sheet_names(filepath: str, ext: str) -> list[str]:
     from openpyxl import load_workbook
     wb = load_workbook(filepath, read_only=True)
     try:
-        return list(wb.sheetnames)
+        # Worksheets only: a chartsheet holds no cells and pandas cannot
+        # read it ("Worksheet named ... not found"), so naming one in
+        # ``sheets`` aborted the whole workbook instead of skipping it.
+        return [ws.title for ws in wb.worksheets]
     finally:
         wb.close()
 

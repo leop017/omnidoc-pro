@@ -226,7 +226,9 @@ def _build_config(
         offline_mode=bool(offline_mode),
     )
     cfg.chunking.enabled = bool(chunking_enabled)
-    cfg.chunking.strategy = chunk_strategy
+    # Same default as _validate_chunking, so a cleared radio (None) is
+    # converted with the strategy that was validated.
+    cfg.chunking.strategy = chunk_strategy or "fixed"
     cfg.chunking.chunk_size = int(chunk_size or 0)
     cfg.chunking.chunk_overlap = int(chunk_overlap or 0)
     cfg.chunking.max_chunk_size = int(chunk_max_size or 0)
