@@ -129,6 +129,9 @@ omnidoc convert slides.pptx --offline
 
 # 指定文本文件编码（.csv/.txt/.md/.html 等；很短的 GBK 文件自动识别可能出错）
 omnidoc convert 名单.csv --encoding gbk
+
+# 关闭默认清洗：发票、对账单等需要逐行保留的文件
+omnidoc convert invoice.pdf --no-clean
 ```
 
 `convert` 的退出码：`0` 至少一个来源成功，`1` 全部失败，`2` 参数错误。批量转换时若需要“有任何一个失败就让脚本报错”，加 `--strict`，此时部分失败返回 `3`。`-f` 只接受 `md` / `html` / `json`（不区分大小写），其他值直接报错退出。指定 `--encoding` 后，按该编码解码失败会报错，不会退回自动识别；该参数对 PDF、Office 等二进制文件和网页 URL 不生效。WebUI 的「文本文件编码」与库里的 `cfg.markitdown.charset` 是同一个设置。
@@ -259,6 +262,8 @@ for chunk in result.chunks:
 | 广度 | 文本 `.txt` `.md` | MarkItDownEngine |
 
 **清洗范围**：默认清洗（去页码、合并空行、删连续重复行、规整空格）只用于 Word / PDF / PPT / EPUB / HTML / 网页 / Excel / CSV / Markdown / reST 的转换结果。`.txt` `.tsv` `.json` `.jsonl` `.log` `.xml` `.yaml` `.sql` 及代码等纯文本、数据文件原样输出，不做清洗（Tab、重复记录、连续空格都是数据）。
+
+⚠️ 默认清洗会删除**连续相同的行**（例如两行都是 `100.00`）和**单独一行的 `[2]`、`- 5 -`、`第 3 页`、`Page 3`**，且不会给出警告。处理发票、对账单、报价单等文件时，请加 `--no-clean`（WebUI 勾选「关闭默认清洗」，Python API 设置 `cfg.cleaning.enabled = False`）。
 
 **资源上限（MarkItDown ≥ 0.1.10）**：广度引擎沿用 MarkItDown 自带的默认上限，用来挡住超大文件和压缩炸弹。
 
