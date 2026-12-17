@@ -117,7 +117,7 @@ class WordBuilder:
 
         if enhanced_md:
             result = mammoth.convert_to_html(buf)
-            content = html_to_md(_escape_cell_pipes(result.value))
+            content = html_to_md(_expand_rowspans(_escape_cell_pipes(result.value)))
         else:
             result = mammoth.convert_to_markdown(buf)
             # mammoth backslash-escapes every punctuation char (e.g. in ids/dates);
@@ -172,3 +172,65 @@ def _escape_cell_pipes(html: str) -> str:
         node.replace_with(NavigableString(node.replace("|", "\\|")))
         changed = True
     return str(soup) if changed else html
+
+
+def _expand_rowspans(html: str) -> str:
+    """Give each row a cell for every column a ``rowspan`` cell above covers.
+
+    mammoth writes a vertically merged Word cell as one ``<td rowspan="N">``
+    and leaves the covered cells out of the rows below. markdownify ignores
+    ``rowspan``, so those rows came out short and their cells shifted left
+    under the wrong columns. An empty cell (with the spanning cell's
+    ``colspan``) is inserted at each covered position. HTML without a
+    ``rowspan`` > 1 is returned unchanged, so the conversion is untouched.
+    """
+    if "rowspan" not in html:
+        return html
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html, "html.parser")
+    changed = False
+    for table in soup.find_all("table"):
+        # start column -> [rows still covered, colspan, cell tag name]
+        pending: dict[int, list] = {}
+        for tr in table.find_all("tr"):
+            if tr.find_parent("table") is not table:
+                continue  # a nested table's row
+            col = 0
+
+            def _placeholders(before) -> None:
+                nonlocal col, changed
+                while col in pending:
+                    _, span, name = pending[col]
+                    ph = soup.new_tag(name)
+                    if span > 1:
+                        ph["colspan"] = str(span)
+                    if before is None:
+                        tr.append(ph)
+                    else:
+                        before.insert_before(ph)
+                    changed = True
+                    col += span
+
+            new_spans: dict[int, list] = {}
+            for cell in tr.find_all(["td", "th"], recursive=False):
+                _placeholders(cell)
+                span = _int_attr(cell, "colspan")
+                rows = _int_attr(cell, "rowspan")
+                if rows > 1:
+                    new_spans[col] = [rows - 1, span, cell.name]
+                col += span
+            _placeholders(None)
+            for start in list(pending):
+                pending[start][0] -= 1
+                if pending[start][0] <= 0:
+                    del pending[start]
+            pending.update(new_spans)
+    return str(soup) if changed else html
+
+
+def _int_attr(cell, name: str) -> int:
+    try:
+        return max(1, int(cell.get(name, 1)))
+    except (TypeError, ValueError):
+        return 1

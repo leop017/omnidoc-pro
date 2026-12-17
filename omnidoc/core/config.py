@@ -197,6 +197,16 @@ class ChunkingSettings(BaseModel):
         return issues
 
 
+_OUTPUT_FMTS = ("md", "html", "json")
+
+
+def _canonical_output_fmt(value: Any) -> Any:
+    """``"HTML"`` / ``" md "`` -> ``"html"`` / ``"md"``; other values as-is."""
+    if isinstance(value, str) and value.strip().lower() in _OUTPUT_FMTS:
+        return value.strip().lower()
+    return value
+
+
 class OmniDocConfig(BaseModel):
     """Root configuration for a conversion run."""
 
@@ -220,6 +230,19 @@ class OmniDocConfig(BaseModel):
 
     # ── escape hatch for UI / CLI specific knobs ──────────────
     extra: dict[str, Any] = Field(default_factory=dict)
+
+    # Like the CLI ``-f`` flag, accept any case of a supported format both on
+    # construction and on assignment; the engines only know the lower-case
+    # names. Unsupported values pass through unchanged.
+    @field_validator("output_fmt", mode="before")
+    @classmethod
+    def _canonicalize_output_fmt(cls, value: Any) -> Any:
+        return _canonical_output_fmt(value)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name == "output_fmt":
+            value = _canonical_output_fmt(value)
+        super().__setattr__(name, value)
 
     def to_engine_kwargs(self) -> dict[str, Any]:
         """Flatten into the dict form consumed by :meth:`EngineInterface.convert`."""

@@ -211,6 +211,8 @@ class DeepEngine(EngineInterface):
                 # Surface why nothing was produced: an all-empty workbook
                 # otherwise becomes a zero-diagnostic ERROR.
                 result.add_error(f"工作表 {sn} 跳过： {err}")
+            # As an error so the reason survives a fallback to another engine.
+            self._warn_uncached(result, built, as_error=True)
             return result
 
         serialized = [self._export(s["content"], output_fmt) for s in built["sheets"]]
@@ -239,6 +241,7 @@ class DeepEngine(EngineInterface):
             result.add_warning(f"工作表 {sn} 跳过： {err}")
         for sn, err in built.get("errors", []):
             result.add_warning(f"工作表 {sn} 转换失败： {err}")
+        self._warn_uncached(result, built)
         if built.get("errors"):
             # Genuine per-sheet failures (not empty/missing sheets): some
             # worksheets converted, some hit real errors. This is a *degraded*
@@ -260,6 +263,18 @@ class DeepEngine(EngineInterface):
             ]
             self._write_resilient(result, paths, serialized)
         return result
+
+    @staticmethod
+    def _warn_uncached(result: DocumentResult, built: dict, as_error: bool = False) -> None:
+        # Content and status are unchanged; the message only tells an empty
+        # formula cell apart from a genuinely empty one.
+        add = result.add_error if as_error else result.add_warning
+        for sn, count, coords in built.get("uncached_formulas", []):
+            more = " 等" if count > len(coords) else ""
+            add(
+                f"工作表 {sn} 有 {count} 个公式单元格没有缓存计算结果，输出中为空或被省略"
+                f"（{'、'.join(coords)}{more}）；用 Excel 打开并保存后再转换可得到计算值"
+            )
 
     @staticmethod
     def _claim_name(candidate: str, used: Optional[set]) -> str:

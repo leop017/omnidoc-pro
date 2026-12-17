@@ -90,6 +90,15 @@ class ProcessingPipeline:
                 # the enriched text.
                 result = enhanced
             self._rechunk_if_stale(result, config)
+        elif enhanced is not result and isinstance(enhanced, DocumentResult):
+            # The enhancer returned a new DocumentResult (allowed by the
+            # contract) without a stale-chunk re-chunk being needed: adopt it
+            # instead of silently discarding its enrichment. When the text is
+            # unchanged the existing chunks still match it, so carry them over
+            # if the new object has none.
+            if result.chunks and not enhanced.chunks:
+                enhanced.chunks = result.chunks
+            result = enhanced
         return result
 
     def _rechunk_if_stale(self, result: DocumentResult, config: dict[str, Any]) -> None:

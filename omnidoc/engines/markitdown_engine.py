@@ -22,7 +22,7 @@ import re
 import socket
 import time
 from typing import Any
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlparse, urlsplit
 
 from omnidoc.ai import pdf_vision
 from omnidoc.ai.llm_service import _api_key_ok, _placeholder_api_key, mask_api_key
@@ -324,7 +324,10 @@ def _fetch_via_ip(url: str, ip: str, timeout: float):
     """
     import urllib3
 
-    parsed = urlparse(url)
+    # ``urlsplit``, not ``urlparse``: ``urlparse`` splits ``;params`` off the
+    # last path segment (``/page;jsessionid=1``), but they are part of the
+    # request path.
+    parsed = urlsplit(url)
     is_https = parsed.scheme == "https"
     port = parsed.port or (443 if is_https else 80)
     target = parsed.path or "/"
