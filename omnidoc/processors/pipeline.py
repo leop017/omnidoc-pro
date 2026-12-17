@@ -31,7 +31,8 @@ class ProcessingPipeline:
 
     * **clean** — :class:`CleanerInterface` (page numbers / duplicate headers /
       whitespace). Skipped when ``cleaning_rules`` is absent or all rules are
-      disabled.
+      disabled, or when the cleaner's ``accepts_source`` rejects the source
+      format (the default cleaner skips plain-text / data / code files).
     * **chunk** — a :class:`ChunkerInterface` chosen by
       ``chunking.strategy``. Skipped unless ``chunking.enabled``.
     * **enhance** — an :class:`EnhancerInterface` (LLM image description).
@@ -142,11 +143,16 @@ class ProcessingPipeline:
             return
         if not result.markdown:
             return
+        fmt = f".{(result.source_format or '').lower()}"
+        is_url = "://" in (result.source or "")
+        # A cleaner may declare the source formats it is designed for (the
+        # default WordMdCleaner does); other formats are passed through as is.
+        accepts = getattr(self.cleaner, "accepts_source", None)
+        if accepts is not None and not accepts(fmt, is_url):
+            return
         try:
-            fmt = f".{(result.source_format or '').lower()}"
             # Web pages (any URL source) repeat lines legitimately too
             # (nav items, list entries, table rows), so they are exempt as well.
-            is_url = "://" in (result.source or "")
             if (fmt in _TABLE_FORMATS or is_url) and rules.get("remove_duplicate_headers"):
                 config = {
                     **config,
@@ -206,7 +212,9 @@ class ProcessingPipeline:
         try:
             return self.enhancer.enhance(result, config)
         except Exception as e:  # noqa: BLE001 - LLM is optional enrichment
-            result.add_warning(f"LLM enrichment failed: {e}")
+            from omnidoc.ai.llm_service import mask_api_key
+
+            result.add_warning(mask_api_key(f"LLM enrichment failed: {e}", config.get("llm")))
             return result
 
 

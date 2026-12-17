@@ -14,6 +14,7 @@ from typing import Any
 
 import gradio as gr
 
+from omnidoc import __version__
 from omnidoc.ai import test_llm_connection
 from omnidoc.core.config import ChunkingSettings, MarkItDownSettings, OmniDocConfig
 from omnidoc.core.document import ConversionStatus, output_name_key, safe_download_stem
@@ -162,7 +163,9 @@ def _url_rejected_markdown(rejected: list[str]) -> str:
     so they cannot be routed to the Deep Engine and read the server's local
     filesystem. Use the 文档上传 field for local files instead.
     """
-    items = "\n".join(f"- `{u}`" for u in rejected)
+    from omnidoc.core.document import redact_url_userinfo
+
+    items = "\n".join(f"- `{redact_url_userinfo(u)}`" for u in rejected)
     return (
         "❌ URL 输入框只接受 `http://` 或 `https://` 网页地址。\n\n"
         f"以下条目已被拒绝（请改用左侧「文档」上传框处理本地文件）：\n\n{items}"
@@ -412,6 +415,18 @@ def _on_convert(
     return md, "\n".join(status_lines), count, (downloads or None)
 
 
+REPO_URL = "https://github.com/leop017/omnidoc-pro"
+
+
+def _signature_markdown() -> str:
+    """WebUI 底部署名。"""
+    return (
+        f"<div style=\"text-align:center;opacity:0.7;font-size:0.9em\">"
+        f"Made by Leopold · <a href=\"{REPO_URL}\" target=\"_blank\">GitHub</a>"
+        f" · v{__version__}</div>"
+    )
+
+
 def build_app() -> gr.Blocks:
     with gr.Blocks(title="OmniDoc Pro") as app:
         gr.Markdown(
@@ -482,6 +497,8 @@ def build_app() -> gr.Blocks:
                 status_box = gr.Textbox(interactive=False, label="状态", lines=3)
                 count_box = gr.Textbox(interactive=False, label="计数")
                 file_out = gr.File(label="📥 下载转换结果", file_count="multiple")
+
+        gr.Markdown(_signature_markdown())
 
         convert_btn.click(
         _on_convert,

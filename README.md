@@ -251,6 +251,8 @@ for chunk in result.chunks:
 | 广度 | EPUB `.epub` | MarkItDownEngine |
 | 广度 | 文本 `.txt` `.md` | MarkItDownEngine |
 
+**清洗范围**：默认清洗（去页码、合并空行、删连续重复行、规整空格）只用于 Word / PDF / PPT / EPUB / HTML / 网页 / Excel / CSV / Markdown / reST 的转换结果。`.txt` `.tsv` `.json` `.jsonl` `.log` `.xml` `.yaml` `.sql` 及代码等纯文本、数据文件原样输出，不做清洗（Tab、重复记录、连续空格都是数据）。
+
 **资源上限（MarkItDown ≥ 0.1.10）**：广度引擎沿用 MarkItDown 自带的默认上限，用来挡住超大文件和压缩炸弹。
 
 | 类别 | 默认上限 | 配置项 |
@@ -353,7 +355,7 @@ git push origin vX.Y.Z
 
 ## 📊 版本
 
-当前版本 **0.3.18** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
+当前版本 **0.3.19** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
 
 ## 👤 致谢
 

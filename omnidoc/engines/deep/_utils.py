@@ -127,6 +127,19 @@ def escape_md_cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", "<br>")
 
 
+def comment_safe(name: str) -> str:
+    """Make ``name`` safe inside an HTML comment (``<!-- ... -->``).
+
+    A sheet or file name holding ``--`` (e.g. ``a-->b``) would close the
+    comment header early and leak the rest of the header as visible text.
+    Each ``--`` gets a space between the dashes; names without ``--`` are
+    returned unchanged.
+    """
+    if "--" not in name:
+        return name
+    return re.sub(r"-(?=-)", "- ", name)
+
+
 def html_to_md(html_content: str) -> str:
     import markdownify
     from bs4 import BeautifulSoup

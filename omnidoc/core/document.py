@@ -145,6 +145,28 @@ class DocumentResult:
 
 # ── shared serialization helpers (importable without UI deps) ────
 
+def redact_url_userinfo(source: str) -> str:
+    """Drop ``user:pass@`` from a URL source so credentials are never shown.
+
+    Only the userinfo is removed; scheme, host, port, path, query and
+    fragment are kept exactly as written. The authority ends at the first
+    ``/``, ``?`` or ``#`` (as in :func:`urllib.parse.urlsplit`). Local paths
+    and URLs without userinfo are returned unchanged.
+    """
+    if not isinstance(source, str) or "://" not in source or "@" not in source:
+        return source
+    scheme, _, rest = source.partition("://")
+    end = len(rest)
+    for ch in "/?#":
+        i = rest.find(ch)
+        if i != -1 and i < end:
+            end = i
+    authority = rest[:end]
+    if "@" not in authority:
+        return source
+    return f"{scheme}://{authority.rpartition('@')[2]}{rest[end:]}"
+
+
 def safe_download_stem(source: str) -> str:
     """Sanitized stem of a source path or URL (no extension/suffix).
 
@@ -271,6 +293,14 @@ def export_chunks_jsonl(result: DocumentResult, path: str) -> str:
                 },
                 ensure_ascii=False,
                 default=str,
+            )
+            # json.dumps(ensure_ascii=False) leaves these three as raw
+            # characters; readers that split on Unicode line breaks
+            # (``str.splitlines``) would cut the record apart.
+            line = (
+                line.replace("\u2028", "\\u2028")
+                .replace("\u2029", "\\u2029")
+                .replace("\x85", "\\u0085")
             )
             f.write(line + "\n")
     return path

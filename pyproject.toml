@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omnidoc-pro"
-version = "0.3.18"
+version = "0.3.19"
 description = "OmniDoc Pro: one-stop local document pre-processing workbench for RAG — deep Word/Excel parsing + MarkItDown breadth + LLM enrichment, fully UI-decoupled."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -54,8 +54,9 @@ tokens = ["tiktoken>=0.5.0"]
 vision = ["pypdfium2>=4.30.0"]
 # Gradio WebUI.
 gui = ["gradio>=5.0.0"]
-# Typer-based command line entry point.
-cli = ["typer>=0.9.0"]
+# Typer-based command line entry point. typer < 0.13 misparses options with
+# click >= 8.3 (``--llm-api-key x`` becomes a source, flags turn on).
+cli = ["typer>=0.13.0"]
 # Legacy .doc text extraction (DocBuilder imports `textract` at call time; it
 # bundles antiword/catdoc/soffice system binaries, so it stays opt-in).
 legacy-doc = ["textract"]

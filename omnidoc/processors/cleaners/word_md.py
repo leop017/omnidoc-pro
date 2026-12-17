@@ -31,6 +31,22 @@ _QUOTE_PREFIX_PATTERN = re.compile(r"^[\s>]*")
 # blockquote prefix is removed. At least two columns are required: a
 # single-column table always uses leading pipes, which are protected anyway.
 _TABLE_DELIM_PATTERN = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$")
+# Source formats the cleaner is designed for: Markdown produced from paged or
+# laid-out documents (Word, PDF, PPT, EPUB, HTML, spreadsheets) and
+# Markdown / reST text. Anything else -- plain text, data and code files
+# (.txt .tsv .json .jsonl .log .xml .yaml .sql .py ...) -- is passed through
+# as is: there every byte is content (tabs separate TSV cells, repeated lines
+# are repeated records, runs of spaces are significant).
+CLEAN_SOURCE_FORMATS = frozenset({
+    ".doc", ".docx", ".docm", ".pdf", ".ppt", ".pptx", ".epub",
+    ".html", ".htm", ".xhtml", ".xls", ".xlsx", ".xlsm", ".csv",
+    ".md", ".markdown", ".rst",
+})
+# A URL's path extension only hints at the content: a page with no extension
+# (source format ``url``) or a server-side script extension is an HTML page.
+_WEB_PAGE_FORMATS = frozenset({
+    ".url", ".php", ".asp", ".aspx", ".jsp", ".jspx", ".shtml", ".cfm", ".cgi",
+})
 
 
 class WordMdCleaner(CleanerInterface):
@@ -71,6 +87,14 @@ class WordMdCleaner(CleanerInterface):
         # than through the pipeline. When provided, ``clean`` ignores the
         # per-call ``config`` rules and uses these.
         self._fixed_rules = cleaning_rules
+
+    @staticmethod
+    def accepts_source(fmt: str, is_url: bool = False) -> bool:
+        """True when output converted from ``fmt`` (``".docx"``) should be
+        cleaned. Plain-text, data and code formats are not: cleaning them
+        would merge TSV cells and drop repeated records."""
+        fmt = fmt.lower()
+        return fmt in CLEAN_SOURCE_FORMATS or (is_url and fmt in _WEB_PAGE_FORMATS)
 
     # ── CleanerInterface ───────────────────────────────────────
 

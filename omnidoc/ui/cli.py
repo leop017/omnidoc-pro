@@ -192,11 +192,14 @@ if typer is not None:
         name="omnidoc",
         help="OmniDoc Pro — 本地文档预处理工作台（RAG 友好的 Markdown / 分块）",
         no_args_is_help=True,
+        # typer < 0.12 defaults to True and would print every local (the API
+        # key included) on an uncaught exception.
+        pretty_exceptions_show_locals=False,
     )
 
     def cmd_convert(
         sources: list[str] = typer.Argument(..., help="文档路径或 URL（可传多个）"),
-        output_fmt: str = typer.Option("md", "-f", "--output-fmt", help="输出格式 md/html/json"),
+        output_fmt: str = typer.Option("md", "-f", "--output-fmt", help="输出格式 md/html/json（html/json 仅对 Word/Excel 生效，其他格式按 Markdown 输出）"),
         enhanced_md: bool = typer.Option(False, "--enhanced-md", help="Markdown 经 HTML 构建器增强"),
         no_deep_first: bool = typer.Option(False, "--no-deep-first", help="关闭 Word/Excel 深度优先"),
         no_fallback: bool = typer.Option(False, "--no-fallback", help="关闭深度引擎失败时降级到 MarkItDown"),
@@ -265,7 +268,11 @@ if typer is not None:
             raise typer.Exit(code=2)
         if output_dir:
             cfg.output_dir = output_dir
-            os.makedirs(output_dir, exist_ok=True)
+            try:
+                os.makedirs(output_dir, exist_ok=True)
+            except OSError as e:
+                typer.echo(f"❌ 无法创建输出目录 {output_dir}：{e}（--output-dir）")
+                raise typer.Exit(code=2)
         # A folder (e.g. dropped on the exe) is not converted: it gets its own
         # error result, like a missing file, and counts as failed. Order kept.
         dirs = [os.path.isdir(s) for s in sources]
@@ -273,6 +280,8 @@ if typer is not None:
             get_controller().convert_batch([s for s, d in zip(sources, dirs) if not d], cfg)
         )
         results = [_folder_result(s) if d else next(converted) for s, d in zip(sources, dirs)]
+        if export_chunks and not chunk:
+            typer.echo("⚠️ --export-chunks 需要同时启用 --chunk，未导出分块", err=True)
         if export_chunks:
             from omnidoc.core.document import export_chunks_jsonl, output_name_key, safe_download_stem
 

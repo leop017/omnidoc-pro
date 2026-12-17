@@ -100,6 +100,28 @@ def build_client(llm: dict[str, Any]) -> Optional[Any]:
         return None
 
 
+# Keys shorter than this are not masked: replacing a short common string
+# (``test``, ``ollama``) everywhere would garble the message for no benefit.
+_MIN_MASKED_KEY_LEN = 8
+
+
+def mask_api_key(text: str, llm: Any) -> str:
+    """Replace the configured LLM API key in ``text`` with ``****``.
+
+    ``llm`` is the run's ``llm`` config dict (or the key itself). Some
+    gateways echo the key in their error message, which would otherwise end
+    up in result warnings (CLI, ``--json``, WebUI). Mask *before* any length
+    cut, or a cut could leave a partial key that no longer matches.
+    """
+    key = llm.get("api_key") if isinstance(llm, dict) else llm
+    if not key or not isinstance(key, str) or not isinstance(text, str):
+        return text
+    for k in (key, key.strip()):
+        if len(k) >= _MIN_MASKED_KEY_LEN and k in text:
+            text = text.replace(k, "****")
+    return text
+
+
 # ── connectivity probe (port of ``mdgui.llm.on_test_llm``) ────
 
 def test_llm_connection(llm: dict[str, Any]) -> str:
@@ -289,7 +311,7 @@ def _run_bounded(
             # A data: URI would fill the 200-char budget with base64 and hide
             # the actual reason; name the item by its ref instead.
             label = ref if url.startswith("data:") else url
-            failures.append(f"{label} → {type(r).__name__}: {r}"[:200])
+            failures.append(mask_api_key(f"{label} → {type(r).__name__}: {r}", llm)[:200])
     return descs, failures
 
 
@@ -355,24 +377,62 @@ def _inside_dir(path, directory) -> bool:
 
 
 def _apply_descriptions(markdown: str, descs: list[str]) -> str:
-    """Append a caption after each *empty-alt* image reference, in order.
+    """Add a caption for each *empty-alt* image reference, in order.
 
     ``descs`` is aligned to the empty-alt refs produced by
     :func:`_describeable_image_refs`; refs that already carry alt text are
-    left untouched — their description (if any) came from the engine, so we
-    must not add a second one.
+    left untouched. A caption is a block (``> 🖼️ ...``), so it goes after
+    the line holding the image, never inside it: inserting it in place would
+    break a link (``[![](a.png)](href)``) or a table row. For a table row it
+    goes after the whole table. A blank line separates the caption from a
+    following non-blank line, which would otherwise be pulled into the quote.
     """
     it = iter(descs)
-
-    def _repl(match: re.Match[str]) -> str:
-        if match.group(1).strip():
-            return match.group(0)
+    pending: dict[int, list[str]] = {}
+    # Same matches, in the same order, as ``_describeable_image_refs`` (a ref
+    # may span lines), each anchored on the line where it ends. The line
+    # number is tracked with a running offset (matches come in order), so the
+    # cost stays linear in the document size.
+    line_no = 0
+    pos = 0
+    for m in _IMAGE_ALT_RE.finditer(markdown):
+        if m.group(1).strip():
+            continue
         desc = next(it, "")
-        if not desc:
-            return match.group(0)
-        return f"{match.group(0)}\n\n> 🖼️ 图片描述：{desc}"
+        if desc:
+            line_no += markdown.count("\n", pos, m.end())
+            pos = m.end()
+            pending.setdefault(line_no, []).append(desc)
+    if not pending:
+        return markdown
+    lines = markdown.split("\n")
 
-    return _IMAGE_ALT_RE.sub(_repl, markdown)
+    def _is_table(line: str) -> bool:
+        return line.lstrip(" >").startswith("|")
+
+    anchor: dict[int, list[str]] = {}
+    table_end = -1  # last line of the table most recently walked
+    for i in sorted(pending):
+        j = i
+        if _is_table(lines[i]):
+            if i <= table_end:
+                j = table_end  # same table: walk it only once
+            else:
+                while j + 1 < len(lines) and _is_table(lines[j + 1]):
+                    j += 1
+                table_end = j
+        anchor.setdefault(j, []).extend(pending[i])
+    out: list[str] = []
+    for i, line in enumerate(lines):
+        out.append(line)
+        captions = anchor.get(i)
+        if not captions:
+            continue
+        for desc in captions:
+            out.extend(["", f"> 🖼️ 图片描述：{desc}"])
+        if i + 1 < len(lines) and lines[i + 1].strip():
+            out.append("")
+    return "\n".join(out)
 
 
 # ── pipeline enhancer (System Rule #3: degrade, never abort) ──
@@ -444,7 +504,7 @@ class LlmEnhancer(EnhancerInterface):
                 metadata=dict(result.document.metadata) if result.document else {},
             )
         except Exception as e:  # noqa: BLE001 - LLM is optional enrichment
-            result.add_warning(f"LLM 增强失败，保留原始 Markdown： {e}")
+            result.add_warning(mask_api_key(f"LLM 增强失败，保留原始 Markdown： {e}", llm))
         return result
 
 
@@ -453,5 +513,6 @@ __all__ = [
     "LlmEnhancer",
     "build_client",
     "extract_image_refs",
+    "mask_api_key",
     "test_llm_connection",
 ]

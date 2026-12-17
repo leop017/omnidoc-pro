@@ -21,6 +21,7 @@ from omnidoc.engines.deep._logger import get_logger
 from omnidoc.engines.deep._models import MergeInfo
 from omnidoc.engines.deep._utils import (
     clean_filename,
+    comment_safe,
     escape_md_cell,
     get_excel_sheet_names,
     html_to_md,
@@ -252,6 +253,14 @@ class ExcelBuilder:
         merged_map = {}
         if merged_ranges:
             merged_ranges = self._remap_merged_rows(merged_ranges, df)
+            # Clip merges to the sheet's data columns: a title merged across
+            # the whole row (A1:XFD1) would otherwise widen the table to
+            # 16384 columns. Columns past the data hold no values.
+            ncols = len(df.columns)
+            merged_ranges = [
+                _XlsMergeRange(m.bounds[0], m.bounds[1], min(m.bounds[2], ncols), m.bounds[3])
+                for m in merged_ranges if m.bounds[0] <= ncols
+            ]
             merged_map = self._build_merged_map(merged_ranges)
             mc = max((key[1] for key in merged_map), default=0)
             max_cols = max(max_cols, mc)
@@ -282,7 +291,7 @@ class ExcelBuilder:
         else:
             md = self._generate_md_standard(rows_data, max_cols)
         return (
-            f"<!-- source: {source_name} | sheet: {sheet_name}"
+            f"<!-- source: {comment_safe(source_name)} | sheet: {comment_safe(sheet_name)}"
             f" | rows: {len(rows_data) - 1} | cols: {max_cols} -->\n\n{md}"
         )
 
@@ -304,13 +313,43 @@ class ExcelBuilder:
             cells = "".join(_cell(row_data[c] if c < len(row_data) else "", "td") for c in range(max_cols))
             html_rows.append(f"<tr>{cells}</tr>")
         html_content = "<table>" + "\n".join(html_rows) + "</table>"
-        return html_to_md(self._escape_table_cells(html_content))
+        return self._table_html_to_md(html_content)
+
+    @staticmethod
+    def _table_html_to_md(html_content: str) -> str:
+        """Same Markdown as ``html_to_md(_escape_table_cells(html))``, parsed once.
+
+        ``html_to_md`` would serialise the escaped soup and parse it twice
+        more (its own pass, then markdownify's ``convert``), which dominates
+        the run time of a large sheet. ``markdownify.markdownify(html)`` is
+        ``MarkdownConverter(...).convert_soup(BeautifulSoup(html,
+        "html.parser"))`` in every markdownify release from 0.11.0 to 1.2.4,
+        so converting the escaped soup directly gives the same output. The
+        table holds only ``table``/``tr``/``th``/``td`` tags and escaped text
+        (no ``script``/``style`` for ``html_to_md`` to drop).
+        tests/test_ext18_regression.py compares both paths on the installed
+        markdownify.
+        """
+        import markdownify
+        from bs4 import BeautifulSoup
+
+        soup = BeautifulSoup(html_content, "html.parser")
+        ExcelBuilder._escape_cells_in_soup(soup)
+        converter = markdownify.MarkdownConverter(heading_style=markdownify.ATX)
+        return converter.convert_soup(soup).strip()
 
     @staticmethod
     def _escape_table_cells(html_content: str) -> str:
-        from bs4 import BeautifulSoup, Tag
+        from bs4 import BeautifulSoup
 
         soup = BeautifulSoup(html_content, "html.parser")
+        ExcelBuilder._escape_cells_in_soup(soup)
+        return str(soup)
+
+    @staticmethod
+    def _escape_cells_in_soup(soup) -> None:
+        from bs4 import Tag
+
         for cell in soup.find_all(["th", "td"]):
             if not isinstance(cell, Tag):
                 continue
@@ -320,7 +359,6 @@ class ExcelBuilder:
             escaped = escape_md_cell(current)
             if escaped != current:
                 cell.string = escaped
-        return str(soup)
 
     def _generate_md_via_html(
         self, rows_data: list, merged_map: dict, max_cols: int, sheet_name: str,
