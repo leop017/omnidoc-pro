@@ -222,7 +222,7 @@ if typer is not None:
             False, "--pdf-vision",
             help="用视觉模型转写 PDF 中没有文字层的页（扫描件）；需同时启用 --llm，并安装 vision 可选依赖",
         ),
-        pdf_vision_max_pages: int = typer.Option(50, "--pdf-vision-max-pages", help="单个 PDF 最多转写的页数"),
+        pdf_vision_max_pages: int = typer.Option(50, "--pdf-vision-max-pages", help="单个 PDF 最多转写的页数（小于 1 按 1 处理）"),
         encoding: str = typer.Option(
             "", "--encoding",
             help="文本文件（.csv/.txt/.md/.html 等）的编码，如 gbk；留空则自动识别（很短的非 UTF-8 文件可能识别错）",
@@ -324,7 +324,7 @@ if typer is not None:
         ),
         api_key: str = typer.Option("", "--api-key", help="LLM API Key（或 env OMNIDOC_LLM_API_KEY）"),
         model: str = typer.Option("", "--model", help="LLM 模型名（或 env OMNIDOC_LLM_MODEL）"),
-        timeout: float = typer.Option(30.0, "--timeout", help="连接超时（秒）"),
+        timeout: float = typer.Option(30.0, "--timeout", help="单次请求超时（秒）；失败会自动重试最多 2 次，总耗时可能约为 3 倍"),
     ) -> None:
         """探测 LLM 端点连通性（最小 chat 请求），打印结果。"""
         resolved_provider = _resolve_provider(provider)
