@@ -2,14 +2,16 @@
 
 **一站式本地文档预处理工作台，为 RAG（检索增强生成）而设计。**
 
-将 Word / Excel / PDF / PPT / 图片 / 音频 / HTML / CSV / 网页 等 20+ 格式统一转换为 RAG 友好的 Markdown 或分块（chunks），支持可选 LLM 图像描述增强。默认在本地运行，只有三种情况会联网：转换网页 URL；转换音频（上传到 Google 语音识别）；启用 LLM 增强并配置远程 API（指向本地 Ollama 则不出本机）。
+作者：[Leopold](https://leopold.loc.cc/) · [PyPI](https://pypi.org/project/omnidoc-pro/) · [下载 exe](https://github.com/leop017/omnidoc-pro/releases) · [更新日志](./RELEASE_NOTES/README.md)
+
+将 Word / Excel / PDF / PPT / 图片 / 音频 / HTML / CSV / 网页等 15+ 格式统一转换为 RAG 友好的 Markdown 或分块（chunks），支持可选 LLM 图像描述增强。默认在本地运行，只有三种情况会联网：转换网页 URL；转换音频（上传到 Google 语音识别）；启用 LLM 增强并配置远程 API（指向本地 Ollama 则不出本机）。
 
 > **MarkItDown 是格式转换器，OmniDoc Pro 是 RAG 管道。** 它复用了 MarkItDown 的格式覆盖，在此基础上增加三级优雅降级（深度 → 广度 → LLM）、结构化分块（带元数据与偏移量）、内置 LLM 图像增强、SSRF 防护。如果你只需要"PDF 转 Markdown"，直接用 MarkItDown；如果你需要生产级 RAG 预处理管道，用 OmniDoc Pro。
 
 <p>
   <a href="https://pypi.org/project/omnidoc-pro/"><img alt="PyPI 版本" src="https://img.shields.io/pypi/v/omnidoc-pro?label=PyPI&color=blueviolet"></a>
   <img alt="Python 版本" src="https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blueviolet">
-  <img alt="测试" src="https://img.shields.io/badge/tests-806%20passed-rgb:4c1,1f6,1d4">
+  <img alt="测试" src="https://img.shields.io/badge/tests-1063%20passed-rgb:4c1,1f6,1d4">
   <a href="./LICENSE"><img alt="许可" src="https://img.shields.io/badge/license-GPL%20v3%20%7C%20Commercial-rgb:4c1,1f6,1d4"></a>
 </p>
 <p>
@@ -22,7 +24,7 @@
 
 | 特性 | 说明 |
 |------|------|
-| **深度解析** | Word（`.docx`）/ Excel（`.xlsx`）结构化深度解析，保留表格、列表、代码块（Word 默认 Markdown 输出不保留表格结构，需要表格请加 `--enhanced-md` 或用 `-f html` / `-f json`） |
+| **深度解析** | Word（`.docx`）/ Excel（`.xlsx`）结构化深度解析。Excel 输出标准 Markdown 表格；Word 默认 Markdown 不保留表格结构，需要表格请加 `--enhanced-md` 或用 `-f html` / `-f json` |
 | **广度覆盖** | PDF / PPT / 图片 / 音频 / HTML / CSV / EPUB / 网页 URL 等 15+ 格式（MarkItDown 引擎） |
 | **优雅降级** | 深度引擎失败自动降级到广度引擎，单个文件出错不中断整批处理 |
 | **RAG 分块** | 内置 4 种分块策略（固定大小 / 句子 / Markdown 结构 / 按 token），输出带元数据 |
@@ -50,7 +52,7 @@
 ├─────────────────────────────────────────────────────┤
 │  处理器层                                            │
 │  WordMdCleaner (页码/空行/重复行/空格 清洗)          │
-│  FixedSize / Sentence / Markdown Chunker            │
+│  FixedSize / Sentence / Markdown / Token Chunker    │
 │  LlmEnhancer (图像描述, asyncio.Semaphore 限流)     │
 ├─────────────────────────────────────────────────────┤
 │  核心模型                                           │
@@ -138,7 +140,12 @@ omnidoc webui --port 7860
 # 浏览器自动打开 http://127.0.0.1:7860
 ```
 
-**开了系统代理（Windows）**：启动 WebUI 时，OmniDoc 会先把系统代理设置导出为 `HTTP_PROXY` / `HTTPS_PROXY`，再把 `localhost,127.0.0.1,::1` 加进 `NO_PROXY` / `no_proxy`。这样本机地址不走代理，Gradio 启动不会报 502，LLM 请求仍然走系统代理。你自己设置过的代理环境变量（不分大小写）会原样保留，以你的为准；`NO_PROXY` 里已有的条目也会保留。其他系统上，只在设置了代理环境变量时才补充 `NO_PROXY`。加了 `--share` 时不导出系统代理：Gradio 的分享隧道（frpc 子进程）会继承这些环境变量并改走代理，socks 代理或只放行 443 的公司代理下会连不上；这时 frpc 和以前一样直连，LLM 请求照常读取系统代理（`--share` 模式下 Gradio 不会因为本机地址 502 而中止启动）。
+<details>
+<summary>开了系统代理（Windows）启动报 502？</summary>
+
+启动 WebUI 时，OmniDoc 会先把系统代理设置导出为 `HTTP_PROXY` / `HTTPS_PROXY`，再把 `localhost,127.0.0.1,::1` 加进 `NO_PROXY` / `no_proxy`。这样本机地址不走代理，Gradio 启动不会报 502，LLM 请求仍然走系统代理。你自己设置过的代理环境变量（不分大小写）会原样保留，以你的为准；`NO_PROXY` 里已有的条目也会保留。其他系统上，只在设置了代理环境变量时才补充 `NO_PROXY`。加了 `--share` 时不导出系统代理：Gradio 的分享隧道（frpc 子进程）会继承这些环境变量并改走代理，socks 代理或只放行 443 的公司代理下会连不上；这时 frpc 和以前一样直连，LLM 请求照常读取系统代理（`--share` 模式下 Gradio 不会因为本机地址 502 而中止启动）。
+
+</details>
 
 ### Python API
 
@@ -306,8 +313,8 @@ cd omnidoc-pro
 
 # 创建虚拟环境
 python -m venv .venv
-.venv\Scripts\activate  # Windows
-source .venv/bin/activate  # Linux/macOS
+.venv\Scripts\activate        # Windows（二选一）
+source .venv/bin/activate     # Linux/macOS（二选一）
 
 # 安装开发依赖
 pip install -e ".[full,test]"
@@ -320,6 +327,9 @@ ruff check .
 ```
 
 ## 📦 发布（Releases）
+
+<details>
+<summary>维护者发布流程（点击展开）</summary>
 
 ### 自动发布（推荐）
 
@@ -353,11 +363,13 @@ git push origin vX.Y.Z
 
 > 仅维护者：本地可借助 `scripts/release.py` 一键完成 build / tag / 手动 PyPI 上传，详见该脚本头部说明。
 
+</details>
+
 ## 📊 版本
 
 当前版本 **0.5.0** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
 
-## 👤 致谢
+## 🙏 致谢
 
 - [MarkItDown](https://github.com/microsoft/markitdown) — 广度解析引擎
 - [Mammoth](https://github.com/mwilliamson/python-mammoth) — Word 转 HTML
@@ -366,6 +378,7 @@ git push origin vX.Y.Z
 
 ## 📮 联系
 
+- 作者：Leopold（[leopold.loc.cc](https://leopold.loc.cc/)）
 - 项目主页：https://github.com/leop017/omnidoc-pro
 - 商业授权咨询：leop@astermail.org
 - 提交 Issue 请遵循 [贡献指南](./CONTRIBUTING.md) 中的格式规范
