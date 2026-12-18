@@ -148,9 +148,11 @@ def _on_test_llm(base_url: str, api_key: str, model: str, provider: str = "") ->
         {
             "enabled": True,
             "provider": provider or _default_llm_provider(),
-            "base_url": base_url or "",
-            "api_key": api_key or "",
-            "model": model or "",
+            # Pasted values often carry a stray space / newline; httpx rejects
+            # such a key as an illegal header ("Connection error.").
+            "base_url": (base_url or "").strip(),
+            "api_key": (api_key or "").strip(),
+            "model": (model or "").strip(),
             "timeout": 30.0,
         }
     )
@@ -233,9 +235,10 @@ def _build_config(
     cfg.chunking.chunk_overlap = int(chunk_overlap or 0)
     cfg.chunking.max_chunk_size = int(chunk_max_size or 0)
     cfg.llm.enabled = bool(llm_enabled) and not bool(offline_mode)
-    cfg.llm.base_url = llm_base_url or ""
-    cfg.llm.api_key = llm_api_key or ""
-    cfg.llm.model = llm_model or ""
+    # Same trimming as the 测试连接 button (see _on_test_llm).
+    cfg.llm.base_url = (llm_base_url or "").strip()
+    cfg.llm.api_key = (llm_api_key or "").strip()
+    cfg.llm.model = (llm_model or "").strip()
     cfg.llm.prompt = llm_prompt or ""
     cfg.llm.provider = llm_provider or _default_llm_provider()
     cfg.llm.pdf_vision = bool(pdf_vision)

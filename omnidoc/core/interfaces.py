@@ -125,5 +125,8 @@ def _source_format(source: str) -> str:
     import urllib.parse
 
     if "://" in source:
-        return (urllib.parse.urlparse(source).path.rsplit("/", 1)[-1] or "url").lower()
+        # Only the URL path's extension counts, as in the MarkItDown engine:
+        # ``.../report.pdf`` -> ``pdf``, ``.../wiki/page`` -> ``url``.
+        path = urllib.parse.urlparse(source).path
+        return os.path.splitext(path)[1].lstrip(".").lower() or "url"
     return os.path.splitext(source)[1].lstrip(".").lower()

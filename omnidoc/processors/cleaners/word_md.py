@@ -196,18 +196,38 @@ class WordMdCleaner(CleanerInterface):
 
     @staticmethod
     def _collapse_empty_lines(lines: list[str], code_mask: list[bool]):
+        # A whitespace-only line of >= 4 spaces is flagged as indented code,
+        # but it is code only inside a code block: when the nearest non-blank
+        # line before it is code and the nearest one after it is code too (or
+        # there is none, as in an unclosed fence). Any other one is an
+        # ordinary blank line, so a run of them collapses like empty lines.
+        # Blank lines inside fences always pass this test, as before.
+        blank_code = list(code_mask)
+        seen = False
+        for i, line in enumerate(lines):
+            if line.strip():
+                seen = code_mask[i]
+            elif not seen:
+                blank_code[i] = False
+        seen = True
+        for i in range(len(lines) - 1, -1, -1):
+            if lines[i].strip():
+                seen = code_mask[i]
+            elif not seen:
+                blank_code[i] = False
         result: list[str] = []
         result_mask: list[bool] = []
         prev_empty = False
         prev_code = False
-        for line, code in zip(lines, code_mask):
+        for line, code, blank_is_code in zip(lines, code_mask, blank_code):
             is_empty = not line.strip()
-            if is_empty and prev_empty and not (code and prev_code):
+            in_code = blank_is_code if is_empty else code
+            if is_empty and prev_empty and not (in_code and prev_code):
                 continue
             result.append("" if is_empty else line)
             result_mask.append(code)
             prev_empty = is_empty
-            prev_code = code
+            prev_code = in_code
         return result, result_mask
 
     def _normalize_lines_spaces(self, lines: list[str], code_mask: list[bool]) -> list[str]:

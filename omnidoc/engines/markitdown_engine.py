@@ -753,6 +753,11 @@ class MarkItDownEngine(EngineInterface):
         return result.markdown if result else ""
 
     def convert(self, source: str, config: dict[str, Any]) -> str:
+        scheme = (urlparse(source).scheme or "").lower() if "://" in source else ""
+        if scheme and scheme not in ("http", "https"):
+            # Still refused (same exception type), but with the real reason
+            # rather than a private-IP (SSRF) message, as convert_document does.
+            raise PermissionError(f"仅支持 http:// 或 https:// 网址，不支持 {scheme}://")
         if "://" in source and not _is_safe_url(source):
             raise PermissionError("已阻止：该地址解析为内网 / 保留 IP（SSRF 防护）")
         return self._convert(source, config)
