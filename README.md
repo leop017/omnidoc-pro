@@ -95,6 +95,8 @@ pip install "omnidoc-pro[gui]"         # Gradio WebUI
 
 > `[full]` 安装已自动包含 MarkItDown **全量**依赖（`markitdown[all]`），覆盖 PDF/PPTX/.msg/音频/YouTube 等全部广度格式；基础安装的核心依赖已自带 Word/Excel/图片解析，仅缺上述广度格式。仅安装基础包时广度引擎不可用（深度引擎正常），安装 `[markitdown-all]` 可启用完整广度。
 
+> 🔒 **WebUI 安全提示**：Gradio 6.33.0 及更早版本依赖的 orjson 存在未修复漏洞（[CVE-2026-111186](https://nvd.nist.gov/vuln/detail/cve-2026-111186) 等），Gradio 6.33.1 起已改用修复版 meteorjson。之前装过 `[gui]` / `[full]` 的用户请执行 `pip install -U "gradio>=6.33.1"`；新安装默认即为新版。Windows exe（v0.5.3 起）内置的 Gradio 已是修复版，不受影响。
+
 ### 30 秒上手
 
 ```bash
@@ -263,7 +265,7 @@ for chunk in result.chunks:
 
 **清洗范围**：默认清洗（去页码、合并空行、删连续重复行、规整空格）只用于 Word / PDF / PPT / EPUB / HTML / 网页 / Excel / CSV / Markdown / reST 的转换结果。`.txt` `.tsv` `.json` `.jsonl` `.log` `.xml` `.yaml` `.sql` 及代码等纯文本、数据文件原样输出，不做清洗（Tab、重复记录、连续空格都是数据）。
 
-⚠️ 默认清洗会删除**连续相同的行**（例如两行都是 `100.00`）和**单独一行的 `[2]`、`- 5 -`、`第 3 页`、`Page 3`**，且不会给出警告。处理发票、对账单、报价单等文件时，请加 `--no-clean`（WebUI 勾选「关闭默认清洗」，Python API 设置 `cfg.cleaning.enabled = False`）。
+⚠️ 默认清洗会删除**连续相同的行**（例如两行都是 `100.00`；表格行和列表项除外）和**单独一行的 `[2]`、`- 5 -`、`第 3 页`、`Page 3`**，且不会给出警告。处理发票、对账单、报价单等文件时，请加 `--no-clean`（WebUI 勾选「关闭默认清洗」，Python API 设置 `cfg.cleaning.enabled = False`）。
 
 **资源上限（MarkItDown ≥ 0.1.10）**：广度引擎沿用 MarkItDown 自带的默认上限，用来挡住超大文件和压缩炸弹。
 
