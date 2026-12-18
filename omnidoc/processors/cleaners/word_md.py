@@ -146,6 +146,13 @@ class WordMdCleaner(CleanerInterface):
         return tuple(self._RULES[i] for i in active)
 
     def _code_mask(self, lines: list[str]) -> list[bool]:
+        return [
+            role is not None or self._is_code_line(line)
+            for line, role in zip(lines, self._fence_roles(lines)[0])
+        ]
+
+    @staticmethod
+    def _fence_roles(lines: list[str]) -> tuple[list[Optional[str]], bool]:
         # CommonMark fence pairing (mirrors ``chunkers.markdown._fenced_ranges``):
         # a fence closes only on the SAME character with a run at least as long
         # as the opener and nothing but whitespace after it. A ``~~~`` line
@@ -153,24 +160,29 @@ class WordMdCleaner(CleanerInterface):
         # is content, not a toggle. An unclosed fence runs to end of input.
         # A backtick run whose info string contains a backtick does not open
         # a fence (``is_fence_opener``, shared with the chunker).
+        # Each line's role is "open" / "close" (a fence line that opens /
+        # closes a block), "in" (inside a block) or None (outside any fence);
+        # the flag tells whether a fence is still open at the end.
         open_char = ""
         open_len = 0
-        mask: list[bool] = []
+        roles: list[Optional[str]] = []
         for line in lines:
             m = _FENCE_PATTERN.match(line)
             if m:
                 fence, rest = m.group(1), m.group(2)
                 if not open_char:
-                    if not is_fence_opener(fence, rest):
-                        mask.append(self._is_code_line(line))
-                        continue
-                    open_char, open_len = fence[0], len(fence)
-                elif fence[0] == open_char and len(fence) >= open_len and not rest.strip():
+                    if is_fence_opener(fence, rest):
+                        open_char, open_len = fence[0], len(fence)
+                        roles.append("open")
+                    else:
+                        roles.append(None)
+                    continue
+                if fence[0] == open_char and len(fence) >= open_len and not rest.strip():
                     open_char, open_len = "", 0
-                mask.append(True)
-                continue
-            mask.append(bool(open_char) or self._is_code_line(line))
-        return mask
+                    roles.append("close")
+                    continue
+            roles.append("in" if open_char else None)
+        return roles, bool(open_char)
 
     def _apply_line_rules(
         self, lines: list[str], code_mask: list[bool], active: tuple
@@ -202,17 +214,22 @@ class WordMdCleaner(CleanerInterface):
         # there is none, as in an unclosed fence). Any other one is an
         # ordinary blank line, so a run of them collapses like empty lines.
         # Blank lines inside fences always pass this test, as before.
+        # A fence line bounds its block: the line after a closing fence and
+        # the line before an opening fence are outside the block, so blank
+        # lines between two code blocks (or after a fenced block and before
+        # indented code) are ordinary blank lines too.
+        roles = WordMdCleaner._fence_roles(lines)[0]
         blank_code = list(code_mask)
         seen = False
         for i, line in enumerate(lines):
             if line.strip():
-                seen = code_mask[i]
+                seen = code_mask[i] and roles[i] != "close"
             elif not seen:
                 blank_code[i] = False
         seen = True
         for i in range(len(lines) - 1, -1, -1):
             if lines[i].strip():
-                seen = code_mask[i]
+                seen = code_mask[i] and roles[i] != "open"
             elif not seen:
                 blank_code[i] = False
         result: list[str] = []
