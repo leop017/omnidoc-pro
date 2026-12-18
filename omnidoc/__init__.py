@@ -16,7 +16,7 @@ from omnidoc.core.document import (
     Element,
 )
 
-__version__ = "0.5.3"
+__version__ = "0.5.4"
 
 __all__ = [
     "OmniDocConfig",
