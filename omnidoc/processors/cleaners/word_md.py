@@ -31,6 +31,10 @@ _QUOTE_PREFIX_PATTERN = re.compile(r"^[\s>]*")
 # blockquote prefix is removed. At least two columns are required: a
 # single-column table always uses leading pipes, which are protected anyway.
 _TABLE_DELIM_PATTERN = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$")
+# A Markdown list item (``- 是``, ``* a``, ``+ a``, ``1. a``, ``1) a``),
+# checked after the blockquote prefix is removed. Consecutive identical items
+# are real data (a survey column of "是 / 是 / 否"), never a page header.
+_LIST_ITEM_PATTERN = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
 # Source formats the cleaner is designed for: Markdown produced from paged or
 # laid-out documents (Word, PDF, PPT, EPUB, HTML, spreadsheets) and
 # Markdown / reST text. Anything else -- plain text, data and code files
@@ -248,13 +252,15 @@ class WordMdCleaner(CleanerInterface):
             # with ``|`` (after any ``>`` quote markers), or a pipe-containing
             # line inside a table block: a GFM delimiter row followed only by
             # pipe-containing lines. Pipes in prose outside a table do not
-            # protect a line.
+            # protect a line. List items are kept for the same reason.
             body = _QUOTE_PREFIX_PATTERN.sub("", line)
             if not code and _TABLE_DELIM_PATTERN.match(body):
                 in_table = True
             elif code or "|" not in line:
                 in_table = False
-            is_table = in_table or body.startswith("|")
+            is_table = in_table or body.startswith("|") or (
+                not code and _LIST_ITEM_PATTERN.match(body) is not None
+            )
             if (
                 line.strip()
                 and line == prev
