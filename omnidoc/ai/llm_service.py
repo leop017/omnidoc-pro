@@ -137,13 +137,22 @@ def test_llm_connection(llm: dict[str, Any]) -> str:
 
         client = openai.OpenAI(base_url=base_url, api_key=_placeholder_api_key(llm))
         timeout = float(llm.get("timeout", 30.0))
+        request = {"model": model, "messages": [{"role": "user", "content": "hi"}], "timeout": timeout}
         t0 = time.perf_counter()
-        resp = client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": "hi"}],
-            max_tokens=1,
-            timeout=timeout,
-        )
+        try:
+            resp = client.chat.completions.create(max_tokens=1, **request)
+        except Exception as e:  # noqa: BLE001 - re-raised unless it is the case below
+            # OpenAI reasoning models (o1/o3/gpt-5…) reject ``max_tokens`` with
+            # a 400, although conversion (which never sends it) works with
+            # them. Re-probe once without it, as the real image call does.
+            bad_request = getattr(openai, "BadRequestError", None)
+            if not (
+                isinstance(bad_request, type)
+                and isinstance(e, bad_request)
+                and "max_tokens" in str(e)
+            ):
+                raise
+            resp = client.chat.completions.create(**request)
         elapsed = time.perf_counter() - t0
         choice = resp.choices[0] if resp.choices else None
         return f"✅ 连接成功 · {elapsed:.1f}s · 模型: {model}" + (
@@ -450,7 +459,13 @@ def _apply_descriptions(markdown: str, descs: list[str]) -> str:
         if not captions:
             continue
         for desc in captions:
-            out.extend(["", f"> 🖼️ 图片描述：{desc}"])
+            # Quote every line of a multi-line description: an unquoted
+            # continuation (``## Key points``, ``- item``, a fence) would leave
+            # the caption and become document structure (a fake heading for
+            # the markdown chunker). A single-line caption is unchanged.
+            first, *rest = desc.split("\n")
+            out.extend(["", f"> 🖼️ 图片描述：{first}"])
+            out.extend(f"> {line}" if line.strip() else ">" for line in rest)
         if i + 1 < len(lines) and lines[i + 1].strip():
             out.append("")
     return "\n".join(out)

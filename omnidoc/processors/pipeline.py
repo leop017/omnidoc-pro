@@ -21,7 +21,7 @@ from omnidoc.processors.chunkers import get_chunker
 # Spreadsheet / HTML conversions emit real data rows — consecutive duplicate
 # table lines are common and meaningful in those outputs. The generic
 # "duplicate header" rule would silently delete them, so it is scoped out.
-_TABLE_FORMATS = {".xls", ".xlsx", ".csv", ".html", ".htm"}
+_TABLE_FORMATS = {".xls", ".xlsx", ".csv", ".html", ".htm", ".xhtml"}
 
 
 class ProcessingPipeline:

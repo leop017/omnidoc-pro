@@ -56,6 +56,17 @@ def _provider_issue(resolved: str) -> str | None:
     )
 
 
+def _llm_value(flag: str, env_name: str) -> str:
+    """CLI flag, else env var, without surrounding whitespace.
+
+    A pasted key / URL / model often carries a stray space or newline (on
+    Windows ``set OMNIDOC_LLM_API_KEY=sk-... && omnidoc ...`` keeps the space
+    before ``&&``). httpx refuses such a key as an illegal header value, which
+    surfaces only as a misleading ``APIConnectionError: Connection error.``.
+    """
+    return (flag or "").strip() or os.environ.get(env_name, "").strip()
+
+
 def _resolve_llm(
     enabled: bool,
     base_url: str,
@@ -71,9 +82,9 @@ def _resolve_llm(
     return LlmSettings(
         enabled=enabled and not offline,
         provider=_resolve_provider(provider),
-        base_url=base_url or os.environ.get(_BASE_URL_ENV, ""),
-        api_key=api_key or os.environ.get(_API_KEY_ENV, ""),
-        model=model or os.environ.get(_MODEL_ENV, ""),
+        base_url=_llm_value(base_url, _BASE_URL_ENV),
+        api_key=_llm_value(api_key, _API_KEY_ENV),
+        model=_llm_value(model, _MODEL_ENV),
         prompt=prompt,
         pdf_vision=pdf_vision,
         pdf_vision_max_pages=pdf_vision_max_pages,
@@ -350,9 +361,9 @@ if typer is not None:
             {
                 "enabled": True,
                 "provider": resolved_provider,
-                "base_url": base_url or os.environ.get(_BASE_URL_ENV, ""),
-                "api_key": api_key or os.environ.get(_API_KEY_ENV, ""),
-                "model": model or os.environ.get(_MODEL_ENV, ""),
+                "base_url": _llm_value(base_url, _BASE_URL_ENV),
+                "api_key": _llm_value(api_key, _API_KEY_ENV),
+                "model": _llm_value(model, _MODEL_ENV),
                 "timeout": timeout,
             }
         )
