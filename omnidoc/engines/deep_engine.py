@@ -26,6 +26,28 @@ def _ext(source: str) -> str:
     return Path(source).suffix.lower()
 
 
+def _parse_ext(source: str) -> str:
+    """Extension that picks the builder: a ``.doc`` that is really a Word
+    2007+ package (a zip holding ``word/document.xml``, as some systems save
+    it) is parsed as ``.docx``; textract/antiword cannot read it."""
+    ext = _ext(source)
+    if ext == ".doc":
+        import zipfile
+
+        try:
+            # Only a file that starts as a zip: an OLE .doc embedding a
+            # .docx object must never be read as that embedded package.
+            with open(source, "rb") as fh:
+                if fh.read(4) != b"PK\x03\x04":
+                    return ext
+            with zipfile.ZipFile(source) as zf:
+                if "word/document.xml" in zf.namelist():
+                    return ".docx"
+        except (OSError, zipfile.BadZipFile, ValueError):
+            pass
+    return ext
+
+
 # Most filesystems (ext4, APFS, NTFS via UTF-8 tools) cap a single file name
 # at 255 bytes; keep output names safely below that.
 _MAX_NAME_BYTES = 240
@@ -82,14 +104,14 @@ class DeepEngine(EngineInterface):
             # router would otherwise hit an ImportError deep inside the
             # builders with no actionable message.
             raise ValueError(_MISSING_DEPS_MSG)
-        if _ext(source) == ".doc" and not _importable("textract"):
+        ext = _parse_ext(source)
+        if ext == ".doc" and not _importable("textract"):
             raise ValueError(_MISSING_DOC_MSG)
         output_fmt = config.get("output_fmt", "md")
         enhanced = bool(config.get("enhanced_md", False))
         rules = config.get("cleaning_rules") if config.get("cleaning_enabled", True) else {}
         sheets: Optional[list[str]] = config.get("sheets")
 
-        ext = _ext(source)
         if ext == ".docx":
             from omnidoc.engines.deep import WordBuilder
 
@@ -119,7 +141,8 @@ class DeepEngine(EngineInterface):
         output_dir = config.get("output_dir")
 
         ext = _ext(source)
-        if ext == ".doc" and not _importable("textract"):
+        kind = _parse_ext(source)
+        if kind == ".doc" and not _importable("textract"):
             result = DocumentResult(
                 source=source, source_format="doc", engine=self.name,
                 status=ConversionStatus.ERROR,
@@ -127,17 +150,17 @@ class DeepEngine(EngineInterface):
             result.add_error(_MISSING_DOC_MSG)
             return result
         try:
-            if ext == ".docx":
+            if kind == ".docx":
                 from omnidoc.engines.deep import WordBuilder
 
                 built = WordBuilder().build(source, output_fmt, enhanced, rules)
                 result = self._result_single(built, output_fmt, source, config, output_dir)
-            elif ext in (".xls", ".xlsx"):
+            elif kind in (".xls", ".xlsx"):
                 from omnidoc.engines.deep import ExcelBuilder
 
                 built = ExcelBuilder().build(source, output_fmt, enhanced, sheets)
                 result = self._result_multi(built, output_fmt, source, config, output_dir)
-            elif ext == ".doc":
+            elif kind == ".doc":
                 from omnidoc.engines.deep import DocBuilder
 
                 built = DocBuilder().build(source, output_fmt, enhanced)

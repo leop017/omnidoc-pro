@@ -123,6 +123,36 @@ def mask_api_key(text: str, llm: Any) -> str:
     return text
 
 
+def _choices(resp: Any) -> list:
+    """``resp.choices``, raising when the answer is not a chat completion.
+
+    Some OpenAI-compatible gateways answer an error with HTTP 200 and
+    ``choices: null`` (MiniMax puts the real status in ``base_resp``, e.g.
+    ``1004`` authentication failed); the SDK builds a ChatCompletion from it
+    anyway. Read as "no choices" that is a false success (probe) or a bare
+    "empty description" with the reason lost.
+    """
+    choices = getattr(resp, "choices", None)
+    if choices is None:
+        detail = resp if isinstance(resp, str) else getattr(resp, "model_extra", None)
+        raise ValueError(f"响应中没有 choices（不是 chat completion）：{str(detail or '')[:200]}")
+    return choices
+
+
+def _content_text(content: Any) -> str:
+    """A message's ``content`` as stripped text.
+
+    Mistral reasoning models (magistral, ``reasoning_effort``) return a list
+    of chunks (``thinking`` + ``text``) instead of a string; only the
+    ``text`` chunks are the answer. A string is handled as before.
+    """
+    if isinstance(content, list):
+        content = "".join(
+            str(p.get("text") or "") for p in content if isinstance(p, dict) and p.get("type") == "text"
+        )
+    return (content or "").strip()
+
+
 # ── connectivity probe (port of ``mdgui.llm.on_test_llm``) ────
 
 def test_llm_connection(llm: dict[str, Any]) -> str:
@@ -154,9 +184,10 @@ def test_llm_connection(llm: dict[str, Any]) -> str:
                 raise
             resp = client.chat.completions.create(**request)
         elapsed = time.perf_counter() - t0
-        choice = resp.choices[0] if resp.choices else None
+        choices = _choices(resp)
+        choice = choices[0] if choices else None
         return f"✅ 连接成功 · {elapsed:.1f}s · 模型: {model}" + (
-            f"\n响应: {(choice.message.content or '').strip()[:80]}" if choice else ""
+            f"\n响应: {_content_text(choice.message.content)[:80]}" if choice else ""
         )
     except Exception as e:  # noqa: BLE001 - probe never raises
         msg = f"{type(e).__name__}: {e}"
@@ -238,8 +269,9 @@ def _describe_one(client: Any, llm: dict[str, Any], url: str) -> str:
         messages=messages,
         timeout=float(llm.get("timeout", 30.0)),
     )
-    choice = resp.choices[0] if resp.choices else None
-    return (choice.message.content or "").strip() if choice else ""
+    choices = _choices(resp)
+    choice = choices[0] if choices else None
+    return _content_text(choice.message.content) if choice else ""
 
 
 def extract_image_refs(markdown: str) -> list[str]:

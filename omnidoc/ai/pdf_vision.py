@@ -18,7 +18,7 @@ import io
 import re
 from typing import Any, Optional
 
-from omnidoc.ai.llm_service import _api_key_ok, _run_bounded, build_client
+from omnidoc.ai.llm_service import _api_key_ok, _choices, _content_text, _run_bounded, build_client
 
 DEFAULT_PROMPT = (
     "逐字转写这一页中的全部文字，输出 Markdown。保留标题层级、列表和表格结构。"
@@ -131,8 +131,9 @@ def _transcribe_one(client: Any, llm: dict[str, Any], data_uri: str) -> str:
         ],
         timeout=float(llm.get("timeout", 30.0)),
     )
-    choice = resp.choices[0] if resp.choices else None
-    return _strip_fence(choice.message.content or "") if choice else ""
+    choices = _choices(resp)
+    choice = choices[0] if choices else None
+    return _strip_fence(_content_text(choice.message.content)) if choice else ""
 
 
 def _page_segments(markdown: str, page_count: int) -> Optional[list[str]]:
