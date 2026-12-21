@@ -28,12 +28,14 @@ from omnidoc.core.document import Document, DocumentResult
 from omnidoc.core.interfaces import EnhancerInterface
 
 DEFAULT_MAX_CONCURRENCY = 3
-# Full-form image reference, e.g. ``![alt](url)``. Groupless so that
+# Full-form image reference, e.g. ``![alt](url)``. The destination may hold one
+# level of balanced parentheses (``a_(1).png``); an unbalanced one falls back to
+# "up to the first ``)``". Groupless so that
 # :func:`extract_image_refs` (public) keeps returning whole-reference strings.
-_IMAGE_REF_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+_IMAGE_REF_RE = re.compile(r"!\[[^\]]*\]\((?:(?:[^()]|\([^()]*\))*|[^)]*)\)")
 # Same shape but with the alt text captured, so we can tell whether the
 # engine already embedded a description in the alt (PPTX / image sources).
-_IMAGE_ALT_RE = re.compile(r"!\[([^\]]*)\]\(([^)]*)\)")
+_IMAGE_ALT_RE = re.compile(r"!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))*|[^)]*)\)")
 
 
 def _bare_image_url(inner: str) -> str:
