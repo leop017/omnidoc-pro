@@ -118,9 +118,7 @@ class WordBuilder:
 
         if enhanced_md:
             result = mammoth.convert_to_html(buf)
-            content = html_to_md(
-                _promote_header_row(_expand_rowspans(_escape_cell_pipes(result.value)))
-            )
+            content = html_to_md(_normalize_tables(_escape_cell_pipes(result.value)))
         else:
             result = mammoth.convert_to_markdown(buf)
             # mammoth backslash-escapes every punctuation char (e.g. in ids/dates);
@@ -196,6 +194,11 @@ def _expand_rowspans(html: str) -> str:
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(html, "html.parser")
+    return str(soup) if _expand_spans_in_soup(soup) else html
+
+
+def _expand_spans_in_soup(soup) -> bool:
+    """In-place body of :func:`_expand_rowspans`; True when anything changed."""
     changed = False
 
     def _copy_of(cell):
@@ -253,7 +256,7 @@ def _expand_rowspans(html: str) -> str:
                     del cell["colspan"]
                 if cell.has_attr("rowspan"):
                     del cell["rowspan"]
-    return str(soup) if changed else html
+    return changed
 
 
 def _promote_header_row(html: str) -> str:
@@ -271,6 +274,11 @@ def _promote_header_row(html: str) -> str:
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(html, "html.parser")
+    return str(soup) if _promote_header_in_soup(soup) else html
+
+
+def _promote_header_in_soup(soup) -> bool:
+    """In-place body of :func:`_promote_header_row`; True when anything changed."""
     changed = False
     for table in soup.find_all("table"):
         rows = [tr for tr in table.find_all("tr") if tr.find_parent("table") is table]
@@ -281,6 +289,25 @@ def _promote_header_row(html: str) -> str:
         for cell in rows[0].find_all("td", recursive=False):
             cell.name = "th"
             changed = True
+    return changed
+
+
+def _normalize_tables(html: str) -> str:
+    """``_promote_header_row(_expand_rowspans(html))`` with one HTML parse.
+
+    Each step alone parses the whole document (base64 images included),
+    which dominates the run time of a large ``.docx``; both run on the same
+    soup here and the document is serialised once.
+    """
+    if "<table" not in html:
+        return html
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html, "html.parser")
+    changed = False
+    if "rowspan" in html or "colspan" in html:
+        changed = _expand_spans_in_soup(soup)
+    changed = _promote_header_in_soup(soup) or changed
     return str(soup) if changed else html
 
 
