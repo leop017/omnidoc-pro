@@ -104,7 +104,10 @@ def test_cli_rejects_bad_merge_fill(tmp_path):
     [
         ("1234", True), ("-1,234.50", True), ("12%", True), ("¥1,000", True),
         ("(500)", True), ("1e-05", True), ("（200）", True),
+        ("RMB 1,000", True), ("US$5", True), ("HK$ 5", True), ("1,000元", True),
+        ("5万元", True), ("1,000 USD", True), ("RMB 1,000 元", True),
         ("2026-12-21", False), ("A1", False), ("合计", False), ("-", False), ("", False),
+        ("RMB", False), ("元", False), ("2025年", False), ("合计 100元", False),
     ],
 )
 def test_looks_numeric(text, numeric):
