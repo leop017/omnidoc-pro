@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import html as html_mod
 import io
+import re
 from pathlib import Path
 from typing import Any, Optional
 
@@ -22,6 +23,7 @@ from omnidoc.engines.deep._utils import (
     comment_safe,
     escape_html_like,
     html_to_md,
+    merge_fill_value,
     unescape_redundant_md,
 )
 
@@ -35,8 +37,11 @@ _DEFAULT_RULES: dict[str, bool] = {
 
 
 class WordBuilder:
-    def __init__(self):
+    def __init__(self, merge_fill: str = "text"):
         self.logger = get_logger()
+        # Markdown only: what a cell covered by a merge shows
+        # (see ``merge_fill_value``).
+        self.merge_fill = merge_fill
 
     def build(
         self,
@@ -120,8 +125,13 @@ class WordBuilder:
         if enhanced_md:
             result = mammoth.convert_to_html(buf)
             content = html_to_md(
-                _normalize_tables(_escape_cell_pipes(_escape_html_like_text(result.value)))
+                _normalize_tables(
+                    _escape_cell_pipes(_escape_html_like_text(result.value)), self.merge_fill
+                )
             )
+            # An underscore between two letters/digits can never start emphasis;
+            # keep ids such as PO_2026_0115 searchable, as the legacy path does.
+            content = _INTRAWORD_UNDERSCORE_RE.sub("_", content)
         else:
             result = mammoth.convert_to_markdown(buf)
             # mammoth backslash-escapes every punctuation char (e.g. in ids/dates);
@@ -150,6 +160,9 @@ class WordBuilder:
             },
             "content": result.value,
         }
+
+
+_INTRAWORD_UNDERSCORE_RE = re.compile(r"(?<=[^\W_])\\_(?=[^\W_])")
 
 
 def _escape_html_like_text(html: str) -> str:
@@ -206,7 +219,7 @@ def _escape_cell_pipes(html: str) -> str:
     return str(soup) if changed else html
 
 
-def _expand_rowspans(html: str) -> str:
+def _expand_rowspans(html: str, merge_fill: str = "text") -> str:
     """Give every row one cell per column, repeating a merged cell's content.
 
     mammoth writes a vertically merged Word cell as one ``<td rowspan="N">``
@@ -215,7 +228,8 @@ def _expand_rowspans(html: str) -> str:
     markdownify ignores ``rowspan`` (rows came out short, cells shifted left)
     and renders ``colspan`` as empty columns. Each covered position (below a
     ``rowspan`` cell, or right of a ``colspan`` cell) therefore gets its own
-    cell holding a copy of the merged cell's content, so a Markdown row read
+    cell holding a copy of the merged cell's content (a number only when
+    ``merge_fill`` is ``all``, nothing when it is ``none``), so a Markdown row read
     on its own still says which group it belongs to. Images and nested
     tables are not copied (no repeated base64 data or image captions).
     HTML without a span > 1 is returned unchanged.
@@ -225,15 +239,17 @@ def _expand_rowspans(html: str) -> str:
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(html, "html.parser")
-    return str(soup) if _expand_spans_in_soup(soup) else html
+    return str(soup) if _expand_spans_in_soup(soup, merge_fill) else html
 
 
-def _expand_spans_in_soup(soup) -> bool:
+def _expand_spans_in_soup(soup, merge_fill: str = "text") -> bool:
     """In-place body of :func:`_expand_rowspans`; True when anything changed."""
     changed = False
 
     def _copy_of(cell):
         new = soup.new_tag(cell.name)
+        if not merge_fill_value(cell.get_text(), merge_fill):
+            return new
         for child in cell.contents:
             new.append(copy.copy(child))
         for tag in new.find_all(["img", "table"]):
@@ -323,7 +339,7 @@ def _promote_header_in_soup(soup) -> bool:
     return changed
 
 
-def _normalize_tables(html: str) -> str:
+def _normalize_tables(html: str, merge_fill: str = "text") -> str:
     """``_promote_header_row(_expand_rowspans(html))`` with one HTML parse.
 
     Each step alone parses the whole document (base64 images included),
@@ -337,7 +353,7 @@ def _normalize_tables(html: str) -> str:
     soup = BeautifulSoup(html, "html.parser")
     changed = False
     if "rowspan" in html or "colspan" in html:
-        changed = _expand_spans_in_soup(soup)
+        changed = _expand_spans_in_soup(soup, merge_fill)
     changed = _promote_header_in_soup(soup) or changed
     return str(soup) if changed else html
 
