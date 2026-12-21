@@ -84,6 +84,18 @@ _MISSING_DOC_MSG = (
 _MISSING_DEPS_MSG = "Deep Engine 依赖缺失（mammoth/docx/pandas/openpyxl），请安装 omnidoc-pro"
 
 
+
+def _word_enhanced(config: dict[str, Any]) -> bool:
+    """Word Markdown goes through the HTML builder unless the legacy path is asked for.
+
+    The legacy path (``mammoth.convert_to_markdown``) writes every table cell
+    as its own paragraph. ``word_legacy_md`` keeps it for callers that rely
+    on that output; ``enhanced_md`` still forces the HTML builder.
+    """
+    if config.get("enhanced_md", False):
+        return True
+    return not config.get("word_legacy_md", False)
+
 class DeepEngine(EngineInterface):
     name = "deep"
 
@@ -115,7 +127,7 @@ class DeepEngine(EngineInterface):
         if ext == ".docx":
             from omnidoc.engines.deep import WordBuilder
 
-            built = WordBuilder().build(source, output_fmt, enhanced, rules)
+            built = WordBuilder().build(source, output_fmt, _word_enhanced(config), rules)
             return self._export(built["content"], output_fmt)
         if ext in (".xls", ".xlsx"):
             from omnidoc.engines.deep import ExcelBuilder
@@ -153,7 +165,7 @@ class DeepEngine(EngineInterface):
             if kind == ".docx":
                 from omnidoc.engines.deep import WordBuilder
 
-                built = WordBuilder().build(source, output_fmt, enhanced, rules)
+                built = WordBuilder().build(source, output_fmt, _word_enhanced(config), rules)
                 result = self._result_single(built, output_fmt, source, config, output_dir)
             elif kind in (".xls", ".xlsx"):
                 from omnidoc.engines.deep import ExcelBuilder

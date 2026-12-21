@@ -120,14 +120,45 @@ def escape_md_cell(text: str) -> str:
     newline are joined by ``markdownify`` into a single space, losing the
     visible line break. This helper returns a Markdown-safe form of the
     cell text so the rendered table keeps its column count and the line
-    break is preserved as ``<br>``.
+    break is preserved as ``<br>``. A ``<`` that would open an HTML tag,
+    comment or autolink (``<tag>``, ``</p>``, ``<!--``, ``<http://..>``) is
+    backslash-escaped so a Markdown reader shows it as text instead of
+    dropping it as HTML.
 
     Apply this only to text that will be embedded inside a ``<th>`` /
     ``<td>``. Do not apply it to the surrounding HTML structure.
     """
     if not text:
         return text
-    return text.replace("|", "\\|").replace("\n", "<br>")
+    text = escape_html_like(text.replace("|", "\\|"))
+    return text.replace("\n", "<br>")
+
+
+_HTML_LIKE_RE = re.compile(r"<(?=[A-Za-z/!?])")
+
+
+def escape_html_like(text: str) -> str:
+    """Backslash-escape each ``<`` that a Markdown reader would take as HTML.
+
+    Only a ``<`` followed by a letter, ``/``, ``!`` or ``?`` can start a raw
+    HTML tag, comment or autolink; ``a < b`` and ``<=`` stay as they are.
+    Text between matching backticks is left alone: Markdown shows it as a
+    code span, where a backslash would be printed literally.
+    """
+    if "<" not in text:
+        return text
+    if "`" not in text:
+        return _HTML_LIKE_RE.sub(r"\\<", text)
+    out, pos = [], 0
+    for m in _CODE_SPAN_RE.finditer(text):
+        out.append(_HTML_LIKE_RE.sub(r"\\<", text[pos:m.start()]))
+        out.append(m.group(0))
+        pos = m.end()
+    out.append(_HTML_LIKE_RE.sub(r"\\<", text[pos:]))
+    return "".join(out)
+
+
+_CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.S)
 
 
 def comment_safe(name: str) -> str:

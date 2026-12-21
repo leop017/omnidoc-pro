@@ -112,10 +112,12 @@ def _build_config(
     pdf_vision_max_pages: int = 50,
     encoding: str = "",
     no_clean: bool = False,
+    word_legacy_md: bool = False,
 ) -> OmniDocConfig:
     cfg = OmniDocConfig(
         output_fmt=output_fmt,
         enhanced_md=enhanced_md,
+        word_legacy_md=word_legacy_md,
         deep_first=deep_first,
         allow_fallback=allow_fallback,
         offline_mode=offline,
@@ -213,7 +215,14 @@ if typer is not None:
     def cmd_convert(
         sources: list[str] = typer.Argument(..., help="文档路径或 URL（可传多个）"),
         output_fmt: str = typer.Option("md", "-f", "--output-fmt", help="输出格式 md/html/json（html/json 仅对 Word/Excel 生效，其他格式按 Markdown 输出）"),
-        enhanced_md: bool = typer.Option(False, "--enhanced-md", help="Markdown 经 HTML 构建器增强"),
+        enhanced_md: bool = typer.Option(
+            False, "--enhanced-md",
+            help="Markdown 经 HTML 构建器增强（Excel 合并单元格填值、.doc 包代码块；Word 默认已走此路径）",
+        ),
+        word_legacy_md: bool = typer.Option(
+            False, "--word-legacy-md",
+            help="Word 使用旧版 Markdown（表格拆成逐格段落）；与 --enhanced-md 同用时以 --enhanced-md 为准",
+        ),
         no_deep_first: bool = typer.Option(False, "--no-deep-first", help="关闭 Word/Excel 深度优先"),
         no_fallback: bool = typer.Option(False, "--no-fallback", help="关闭深度引擎失败时降级到 MarkItDown"),
         chunk: bool = typer.Option(False, "--chunk", help="启用 RAG 分块"),
@@ -265,6 +274,7 @@ if typer is not None:
             chunk, chunk_strategy, chunk_size, chunk_overlap, chunk_max_size,
             offline, llm, llm_base_url, llm_api_key, llm_model, llm_prompt, llm_provider,
             pdf_vision, pdf_vision_max_pages, encoding, no_clean,
+            word_legacy_md,
         )
         if pdf_vision and not llm and not offline:
             typer.echo("❌ --pdf-vision 需要同时启用 --llm 并配置模型")

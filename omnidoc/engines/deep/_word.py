@@ -20,6 +20,7 @@ from omnidoc.engines.deep._logger import get_logger
 from omnidoc.engines.deep._utils import (
     clean_filename,
     comment_safe,
+    escape_html_like,
     html_to_md,
     unescape_redundant_md,
 )
@@ -118,7 +119,9 @@ class WordBuilder:
 
         if enhanced_md:
             result = mammoth.convert_to_html(buf)
-            content = html_to_md(_normalize_tables(_escape_cell_pipes(result.value)))
+            content = html_to_md(
+                _normalize_tables(_escape_cell_pipes(_escape_html_like_text(result.value)))
+            )
         else:
             result = mammoth.convert_to_markdown(buf)
             # mammoth backslash-escapes every punctuation char (e.g. in ids/dates);
@@ -147,6 +150,34 @@ class WordBuilder:
             },
             "content": result.value,
         }
+
+
+def _escape_html_like_text(html: str) -> str:
+    """Backslash-escape a literal ``<tag``-like run in the document's text.
+
+    mammoth writes a literal ``<`` in Word text as ``&lt;``; markdownify
+    turns it back into a bare ``<``, so text such as ``<inline-image>`` or
+    ``</p>`` became raw HTML that Markdown readers drop. Each text node
+    outside ``code``/``pre`` gets :func:`escape_html_like`. HTML without
+    ``&lt;`` is returned unchanged.
+    """
+    if "&lt;" not in html:
+        return html
+    from bs4 import BeautifulSoup, NavigableString
+    from bs4.element import PreformattedString
+
+    soup = BeautifulSoup(html, "html.parser")
+    changed = False
+    for node in list(soup.find_all(string=True)):
+        if isinstance(node, PreformattedString) or "<" not in node:
+            continue
+        if node.find_parent(["code", "pre"]) is not None:
+            continue
+        escaped = escape_html_like(str(node))
+        if escaped != node:
+            node.replace_with(NavigableString(escaped))
+            changed = True
+    return str(soup) if changed else html
 
 
 def _escape_cell_pipes(html: str) -> str:

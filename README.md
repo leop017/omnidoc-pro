@@ -24,7 +24,7 @@
 
 | 特性 | 说明 |
 |------|------|
-| **深度解析** | Word（`.docx`）/ Excel（`.xlsx`）结构化深度解析。Excel 输出标准 Markdown 表格；Word 默认 Markdown 不保留表格结构，需要表格请加 `--enhanced-md` 或用 `-f html` / `-f json` |
+| **深度解析** | Word（`.docx`）/ Excel（`.xlsx`）结构化深度解析。Excel 输出标准 Markdown 表格（加 `--enhanced-md` 时合并单元格的值填到每一格）；Word 默认输出 Markdown 表格（首行作表头、合并单元格填值），需要旧版逐格段落输出请加 `--word-legacy-md`（Python API：`cfg.word_legacy_md = True`） |
 | **广度覆盖** | PDF / PPT / 图片 / 音频 / HTML / CSV / EPUB / 网页 URL 等 15+ 格式（MarkItDown 引擎） |
 | **优雅降级** | 深度引擎失败自动降级到广度引擎，单个文件出错不中断整批处理 |
 | **RAG 分块** | 内置 4 种分块策略（固定大小 / 句子 / Markdown 结构 / 按 token），输出带元数据 |
