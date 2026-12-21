@@ -118,3 +118,36 @@ def test_word_standard_md_untouched_without_spans():
 
     html = "<table><tr><td>a</td></tr></table>"
     assert _expand_rowspans(html) is html
+
+
+def test_word_enhanced_md_first_row_is_header_not_blank(tmp_path):
+    from docx import Document
+
+    from omnidoc.engines.deep import WordBuilder
+
+    d = Document()
+    t = d.add_table(rows=2, cols=2)
+    for i, row in enumerate([["k", "v"], ["a", "1"]]):
+        for j, v in enumerate(row):
+            t.cell(i, j).text = v
+    p = tmp_path / "h.docx"
+    d.save(p)
+    md = WordBuilder().build(str(p), "md", True)["content"]
+    lines = [ln for ln in md.splitlines() if ln.startswith("|")]
+    assert lines == ["| k | v |", "| --- | --- |", "| a | 1 |"]
+
+
+def test_promote_header_row_keeps_existing_header_and_plain_html():
+    from omnidoc.engines.deep._word import _promote_header_row
+
+    with_th = "<table><tr><th>k</th></tr><tr><td>a</td></tr></table>"
+    assert _promote_header_row(with_th) is with_th
+    plain = "<p>no table</p>"
+    assert _promote_header_row(plain) is plain
+    nested = (
+        "<table><tr><td>a<table><tr><td>n</td></tr></table></td></tr>"
+        "<tr><td>b</td></tr></table>"
+    )
+    out = _promote_header_row(nested)
+    assert out.count("<th>") == 2
+    assert "<td>b</td>" in out

@@ -118,7 +118,9 @@ class WordBuilder:
 
         if enhanced_md:
             result = mammoth.convert_to_html(buf)
-            content = html_to_md(_expand_rowspans(_escape_cell_pipes(result.value)))
+            content = html_to_md(
+                _promote_header_row(_expand_rowspans(_escape_cell_pipes(result.value)))
+            )
         else:
             result = mammoth.convert_to_markdown(buf)
             # mammoth backslash-escapes every punctuation char (e.g. in ids/dates);
@@ -251,6 +253,34 @@ def _expand_rowspans(html: str) -> str:
                     del cell["colspan"]
                 if cell.has_attr("rowspan"):
                     del cell["rowspan"]
+    return str(soup) if changed else html
+
+
+def _promote_header_row(html: str) -> str:
+    """Make the first row of a table with no header cells its header row.
+
+    mammoth writes ``<th>`` only for rows marked "repeat as header row" in
+    Word. For any other table markdownify emits an empty header row (and its
+    separator) above the first row. Turning that table's first row into
+    ``<th>`` cells makes it the Markdown header instead; no text is lost.
+    Tables that already have a ``<th>`` and HTML without a table are
+    returned unchanged.
+    """
+    if "<table" not in html:
+        return html
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html, "html.parser")
+    changed = False
+    for table in soup.find_all("table"):
+        rows = [tr for tr in table.find_all("tr") if tr.find_parent("table") is table]
+        if not rows:
+            continue
+        if any(tr.find("th", recursive=False) for tr in rows):
+            continue
+        for cell in rows[0].find_all("td", recursive=False):
+            cell.name = "th"
+            changed = True
     return str(soup) if changed else html
 
 
