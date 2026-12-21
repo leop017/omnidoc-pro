@@ -213,6 +213,7 @@ class OmniDocConfig(BaseModel):
     # ── output ────────────────────────────────────────────────
     output_fmt: str = "md"           # "md" | "html" | "json"
     enhanced_md: bool = False        # route markdown through the HTML builder
+    word_legacy_md: bool = False     # Word: old mammoth Markdown (tables flattened)
     output_dir: Optional[str] = None
     preview_chars: int = 5000
     preview_lines: int = 150
@@ -249,6 +250,7 @@ class OmniDocConfig(BaseModel):
         return {
             "output_fmt": self.output_fmt,
             "enhanced_md": self.enhanced_md,
+            "word_legacy_md": self.word_legacy_md,
             "output_dir": self.output_dir,
             "offline_mode": self.offline_mode,
             "deep_first": self.deep_first,

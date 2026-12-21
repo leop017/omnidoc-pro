@@ -72,4 +72,5 @@ def test_docx_bullet_list_end_to_end(tmp_path):
     out = res.stdout if hasattr(res, "stdout") else res.output
     data = json.loads(out[out.index("["):] if out.lstrip().startswith("[") else out[out.index("{"):])
     md = (data[0] if isinstance(data, list) else data)["markdown"]
-    assert "- 是\n- 是\n- 否\n- 否" in md
+    # Word Markdown goes through the HTML builder by default (``*`` bullets).
+    assert "* 是\n* 是\n* 否\n* 否" in md
