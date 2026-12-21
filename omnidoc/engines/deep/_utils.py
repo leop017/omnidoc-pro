@@ -143,6 +143,13 @@ _NUMERIC_RE = re.compile(
 )
 
 
+# Currency words around an amount: ``RMB 1,000``, ``US$5``, ``1,000元``.
+_CURRENCY_AFFIX_RE = re.compile(
+    r"^(?:(?:RMB|CNY|USD|HKD|EUR)\s*|(?:US|HK)(?=\$))"
+    r"|\s*(?:[万亿]?元|RMB|CNY|USD|HKD|EUR)$"
+)
+
+
 def looks_numeric(text: str) -> bool:
     """True for a cell that holds a number: ``1234``, ``-1,234.50``, ``12%``,
     ``¥1,000``, ``(500)``, ``1e-05``. Used so merged numbers are not copied
@@ -151,7 +158,7 @@ def looks_numeric(text: str) -> bool:
     t = text.strip()
     if not t or not any(c.isdigit() for c in t):
         return False
-    return bool(_NUMERIC_RE.match(t))
+    return bool(_NUMERIC_RE.match(_CURRENCY_AFFIX_RE.sub("", t)))
 
 
 def merge_fill_value(value: str, mode: str) -> str:
