@@ -20,11 +20,13 @@
   <a href="https://github.com/leop017/omnidoc-pro/commits/main"><img alt="GitHub Last Commit" src="https://img.shields.io/github/last-commit/leop017/omnidoc-pro?style=flat-square"></a>
 </p>
 
+[核心特性](#-核心特性) · [跑分](#-跑分) · [快速开始](#-快速开始) · [支持格式](#-支持格式) · [Python API](#python-api) · [许可证](#-许可证)
+
 ## ✨ 核心特性
 
 | 特性 | 说明 |
 |------|------|
-| **深度解析** | Word（`.docx`）/ Excel（`.xlsx`）结构化深度解析。Excel 输出标准 Markdown 表格（加 `--enhanced-md` 时合并单元格的值填到每一格）；Word 默认输出 Markdown 表格（首行作表头、合并单元格填值），需要旧版逐格段落输出请加 `--word-legacy-md`（Python API：`cfg.word_legacy_md = True`） |
+| **深度解析** | Word（`.docx`）/ Excel（`.xlsx`）深度解析：Word 输出 Markdown 表格（首行作表头），合并单元格的值填到它覆盖的每一格，每行单独切块也不丢分组；Excel 数字按原值输出，没有 `NaN` / `Unnamed` 填充 |
 | **广度覆盖** | PDF / PPT / 图片 / 音频 / HTML / CSV / EPUB / 网页 URL 等 15+ 格式（MarkItDown 引擎） |
 | **优雅降级** | 深度引擎失败自动降级到广度引擎，单个文件出错不中断整批处理 |
 | **RAG 分块** | 内置 4 种分块策略（固定大小 / 句子 / Markdown 结构 / 按 token），输出带元数据 |
@@ -32,6 +34,21 @@
 | **扫描版 PDF** | 可选：用视觉模型逐字转写没有文字层的 PDF 页，混合 PDF 只补扫描页（默认关闭，需 `[vision]`） |
 | **SSRF 防护** | URL 抓取自动拒绝内网 / 回环 / 保留 IP，防止服务器端请求伪造 |
 | **UI 解耦** | 核心层零 UI 依赖；Gradio WebUI 和 Typer CLI 只是薄壳 |
+
+## 📈 跑分
+
+在公开基准 [OfficeDocBench v2.1](https://www.sunholo.com/ailang-parse/benchmarks.html)（87 个文件、11 种格式，答案取自源文件的 Office XML）上，用官方评分脚本本地运行（2026-12-21）：
+
+| 解析器 | 综合 | 计入不支持 | DOCX | XLSX | PPTX |
+|---|---|---|---|---|---|
+| Pandoc 3.14 | 81.0 | 73.5 | 79.1 | 84.4 | 69.1 |
+| Docling 2.152.0 | 73.4 | 70.9 | 70.1 | 85.3 | 68.9 |
+| **OmniDoc Pro 0.6.0** | **70.3** | **59.0** | **58.3** | **83.7** | 72.8 |
+| MarkItDown 0.1.5 | 68.4 | 57.4 | 54.6 | 82.3 | 72.8 |
+
+- **综合**为能解析的文件上的平均分，**计入不支持**把不支持或失败的文件按 0 分计。OmniDoc 不支持 OpenDocument（`.odt` / `.ods` / `.odp`，共 12 个文件），这是「计入不支持」低于 Docling 的主要原因。
+- Word、Excel 由 OmniDoc 深度引擎处理，DOCX、XLSX 均高于 MarkItDown；PPTX 等其他格式由 MarkItDown 引擎处理，分数与之相同。
+- 其他解析器的成绩取自官方公布结果；本地重跑 MarkItDown 与公布成绩逐文件一致。接入代码、失分明细和复现步骤见 [benchmarks/officedocbench](./benchmarks/officedocbench/README.md)。
 
 ## 📦 架构
 
@@ -134,6 +151,12 @@ omnidoc convert 名单.csv --encoding gbk
 
 # 关闭默认清洗：发票、对账单等需要逐行保留的文件
 omnidoc convert invoice.pdf --no-clean
+
+# Excel 合并单元格的值填到每一格（Word 默认已如此）
+omnidoc convert report.xlsx --enhanced-md
+
+# Word 使用 0.6.0 之前的旧版输出（表格拆成逐格段落）
+omnidoc convert report.docx --word-legacy-md
 ```
 
 `convert` 的退出码：`0` 至少一个来源成功，`1` 全部失败，`2` 参数错误。批量转换时若需要“有任何一个失败就让脚本报错”，加 `--strict`，此时部分失败返回 `3`。`-f` 只接受 `md` / `html` / `json`（不区分大小写），其他值直接报错退出。指定 `--encoding` 后，按该编码解码失败会报错，不会退回自动识别；该参数对 PDF、Office 等二进制文件和网页 URL 不生效。WebUI 的「文本文件编码」与库里的 `cfg.markitdown.charset` 是同一个设置。
