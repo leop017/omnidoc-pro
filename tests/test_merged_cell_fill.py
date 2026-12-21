@@ -151,3 +151,37 @@ def test_promote_header_row_keeps_existing_header_and_plain_html():
     out = _promote_header_row(nested)
     assert out.count("<th>") == 2
     assert "<td>b</td>" in out
+
+
+def test_normalize_tables_matches_two_step_markdown():
+    import random
+
+    from omnidoc.engines.deep._utils import html_to_md
+    from omnidoc.engines.deep._word import (
+        _expand_rowspans,
+        _normalize_tables,
+        _promote_header_row,
+    )
+
+    rng = random.Random(7)
+
+    def cell():
+        attrs = ""
+        if rng.random() < 0.25:
+            attrs += f' rowspan="{rng.randint(1, 4)}"'
+        if rng.random() < 0.25:
+            attrs += f' colspan="{rng.randint(1, 3)}"'
+        tag = "th" if rng.random() < 0.1 else "td"
+        inner = rng.choice(["x", "<p>a</p><p>b</p>", '<img src="i.png"/>', "a|b", ""])
+        return f"<{tag}{attrs}>{inner}</{tag}>"
+
+    for _ in range(500):
+        rows = "".join(
+            "<tr>" + "".join(cell() for _ in range(rng.randint(1, 4))) + "</tr>"
+            for _ in range(rng.randint(1, 5))
+        )
+        html = f"<p>t</p><table>{rows}</table>"
+        two_step = _promote_header_row(_expand_rowspans(html))
+        assert html_to_md(_normalize_tables(html)) == html_to_md(two_step)
+    plain = "<p>no table</p>"
+    assert _normalize_tables(plain) is plain
