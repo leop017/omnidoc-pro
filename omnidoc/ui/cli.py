@@ -113,11 +113,13 @@ def _build_config(
     encoding: str = "",
     no_clean: bool = False,
     word_legacy_md: bool = False,
+    merge_fill: str = "text",
 ) -> OmniDocConfig:
     cfg = OmniDocConfig(
         output_fmt=output_fmt,
         enhanced_md=enhanced_md,
         word_legacy_md=word_legacy_md,
+        merge_fill=merge_fill,
         deep_first=deep_first,
         allow_fallback=allow_fallback,
         offline_mode=offline,
@@ -219,6 +221,10 @@ if typer is not None:
             False, "--enhanced-md",
             help="Markdown 经 HTML 构建器增强（Excel 合并单元格填值、.doc 包代码块；Word 默认已走此路径）",
         ),
+        merge_fill: str = typer.Option(
+            "text", "--merge-fill",
+            help="Markdown 表格中被合并覆盖的单元格：text 填入文本、数字只留在首格（默认）；all 全部填入；none 留空",
+        ),
         word_legacy_md: bool = typer.Option(
             False, "--word-legacy-md",
             help="Word 使用旧版 Markdown（表格拆成逐格段落）；与 --enhanced-md 同用时以 --enhanced-md 为准",
@@ -269,12 +275,15 @@ if typer is not None:
         if fmt is None:
             typer.echo(f"❌ 不支持的输出格式：{output_fmt}（可选 {'/'.join(_OUTPUT_FMTS)}）")
             raise typer.Exit(code=2)
+        if merge_fill.strip().lower() not in ("text", "all", "none"):
+            typer.echo(f"❌ --merge-fill 只能是 text / all / none：{merge_fill}")
+            raise typer.Exit(code=2)
         cfg = _build_config(
             fmt, enhanced_md, not no_deep_first, not no_fallback,
             chunk, chunk_strategy, chunk_size, chunk_overlap, chunk_max_size,
             offline, llm, llm_base_url, llm_api_key, llm_model, llm_prompt, llm_provider,
             pdf_vision, pdf_vision_max_pages, encoding, no_clean,
-            word_legacy_md,
+            word_legacy_md, merge_fill.strip().lower(),
         )
         if pdf_vision and not llm and not offline:
             typer.echo("❌ --pdf-vision 需要同时启用 --llm 并配置模型")

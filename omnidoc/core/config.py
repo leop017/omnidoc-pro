@@ -214,6 +214,10 @@ class OmniDocConfig(BaseModel):
     output_fmt: str = "md"           # "md" | "html" | "json"
     enhanced_md: bool = False        # route markdown through the HTML builder
     word_legacy_md: bool = False     # Word: old mammoth Markdown (tables flattened)
+    # Markdown tables: what a cell covered by a merge shows. "text" repeats
+    # the merged value unless it is a number (so sums are not doubled),
+    # "all" always repeats it, "none" leaves the cell empty.
+    merge_fill: str = "text"
     output_dir: Optional[str] = None
     preview_chars: int = 5000
     preview_lines: int = 150
@@ -240,6 +244,14 @@ class OmniDocConfig(BaseModel):
     def _canonicalize_output_fmt(cls, value: Any) -> Any:
         return _canonical_output_fmt(value)
 
+    @field_validator("merge_fill", mode="before")
+    @classmethod
+    def _check_merge_fill(cls, value: Any) -> Any:
+        mode = str(value).strip().lower() if value is not None else "text"
+        if mode not in ("text", "all", "none"):
+            raise ValueError("merge_fill 只能是 text / all / none")
+        return mode
+
     def __setattr__(self, name: str, value: Any) -> None:
         if name == "output_fmt":
             value = _canonical_output_fmt(value)
@@ -251,6 +263,7 @@ class OmniDocConfig(BaseModel):
             "output_fmt": self.output_fmt,
             "enhanced_md": self.enhanced_md,
             "word_legacy_md": self.word_legacy_md,
+            "merge_fill": self.merge_fill,
             "output_dir": self.output_dir,
             "offline_mode": self.offline_mode,
             "deep_first": self.deep_first,

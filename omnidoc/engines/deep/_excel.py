@@ -26,6 +26,7 @@ from omnidoc.engines.deep._utils import (
     escape_md_cell,
     get_excel_sheet_names,
     html_to_md,
+    merge_fill_value,
     safe_str,
     unique_cleaned_suffixes,
 )
@@ -39,8 +40,11 @@ class _XlsMergeRange:
 
 
 class ExcelBuilder:
-    def __init__(self):
+    def __init__(self, merge_fill: str = "text"):
         self.logger = get_logger()
+        # Enhanced Markdown only: what a cell covered by a merge shows
+        # (see ``merge_fill_value``). html/json keep the merge spans.
+        self.merge_fill = merge_fill
 
     # ── loading ────────────────────────────────────────────────
 
@@ -371,6 +375,8 @@ class ExcelBuilder:
         # merge's (master) value: a Markdown row is read on its own (one row
         # per RAG chunk line), so a blank leg would lose which group the row
         # belongs to.  This was the original behaviour; 0.3.3 dropped it.
+        # ``self.merge_fill`` decides what a leg shows: by default a number
+        # stays in the master cell only, so totals are not counted twice.
         html_rows = ["<table>"]
         for row_idx, row_data in enumerate(rows_data, start=1):
             cells = []
@@ -382,6 +388,7 @@ class ExcelBuilder:
                 if cell_info and not cell_info.is_master:
                     master = rows_data[cell_info.min_row - 1]
                     value = master[cell_info.min_col - 1] if cell_info.min_col <= len(master) else ""
+                    value = merge_fill_value(safe_str(value), self.merge_fill)
                 if value is not None and str(value).strip() != "":
                     cell_value = html_mod.escape(escape_md_cell(str(value)))
                 else:

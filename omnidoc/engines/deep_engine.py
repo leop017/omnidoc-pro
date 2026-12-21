@@ -85,6 +85,14 @@ _MISSING_DEPS_MSG = "Deep Engine 依赖缺失（mammoth/docx/pandas/openpyxl）�
 
 
 
+def _merge_fill(config: dict[str, Any]) -> str:
+    """What a cell covered by a merge shows in Markdown: text / all / none."""
+    from omnidoc.engines.deep._utils import MERGE_FILL_MODES
+
+    mode = str(config.get("merge_fill") or "text").strip().lower()
+    return mode if mode in MERGE_FILL_MODES else "text"
+
+
 def _word_enhanced(config: dict[str, Any]) -> bool:
     """Word Markdown goes through the HTML builder unless the legacy path is asked for.
 
@@ -127,12 +135,12 @@ class DeepEngine(EngineInterface):
         if ext == ".docx":
             from omnidoc.engines.deep import WordBuilder
 
-            built = WordBuilder().build(source, output_fmt, _word_enhanced(config), rules)
+            built = WordBuilder(_merge_fill(config)).build(source, output_fmt, _word_enhanced(config), rules)
             return self._export(built["content"], output_fmt)
         if ext in (".xls", ".xlsx"):
             from omnidoc.engines.deep import ExcelBuilder
 
-            built = ExcelBuilder().build(source, output_fmt, enhanced, sheets)
+            built = ExcelBuilder(_merge_fill(config)).build(source, output_fmt, enhanced, sheets)
             if not built["sheets"]:
                 raise RuntimeError(f"Excel 转换失败： {built['errors']}")
             return self._join(built, output_fmt)
@@ -165,12 +173,12 @@ class DeepEngine(EngineInterface):
             if kind == ".docx":
                 from omnidoc.engines.deep import WordBuilder
 
-                built = WordBuilder().build(source, output_fmt, _word_enhanced(config), rules)
+                built = WordBuilder(_merge_fill(config)).build(source, output_fmt, _word_enhanced(config), rules)
                 result = self._result_single(built, output_fmt, source, config, output_dir)
             elif kind in (".xls", ".xlsx"):
                 from omnidoc.engines.deep import ExcelBuilder
 
-                built = ExcelBuilder().build(source, output_fmt, enhanced, sheets)
+                built = ExcelBuilder(_merge_fill(config)).build(source, output_fmt, enhanced, sheets)
                 result = self._result_multi(built, output_fmt, source, config, output_dir)
             elif kind == ".doc":
                 from omnidoc.engines.deep import DocBuilder

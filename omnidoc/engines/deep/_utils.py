@@ -134,7 +134,46 @@ def escape_md_cell(text: str) -> str:
     return text.replace("\n", "<br>")
 
 
-_HTML_LIKE_RE = re.compile(r"<(?=[A-Za-z/!?])")
+MERGE_FILL_MODES = ("text", "all", "none")
+
+_NUMERIC_RE = re.compile(
+    r"^[(（]?[-+−]?\s*[¥￥$€£]?\s*[-+−]?"
+    r"(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?(?:[eE][-+]?\d+)?"
+    r"\s*%?[)）]?$"
+)
+
+
+def looks_numeric(text: str) -> bool:
+    """True for a cell that holds a number: ``1234``, ``-1,234.50``, ``12%``,
+    ``¥1,000``, ``(500)``, ``1e-05``. Used so merged numbers are not copied
+    into every covered cell, where a sum would count them more than once.
+    """
+    t = text.strip()
+    if not t or not any(c.isdigit() for c in t):
+        return False
+    return bool(_NUMERIC_RE.match(t))
+
+
+def merge_fill_value(value: str, mode: str) -> str:
+    """What a cell covered by a merge shows, given the master cell's value.
+
+    ``all`` repeats the value; ``text`` (the default) repeats it unless it is
+    a number; ``none`` leaves the covered cell empty.
+    """
+    if mode == "none":
+        return ""
+    if mode == "text" and looks_numeric(value):
+        return ""
+    return value
+
+
+_HTML_LIKE_RE = re.compile(r"(\\*)<(?=[A-Za-z/!?])")
+
+
+def _escape_lt(m: re.Match) -> str:
+    # Double any literal backslashes first, otherwise ``\\<`` would become an
+    # escaped backslash followed by a live ``<``.
+    return m.group(1) * 2 + "\\<"
 
 
 def escape_html_like(text: str) -> str:
@@ -148,13 +187,13 @@ def escape_html_like(text: str) -> str:
     if "<" not in text:
         return text
     if "`" not in text:
-        return _HTML_LIKE_RE.sub(r"\\<", text)
+        return _HTML_LIKE_RE.sub(_escape_lt, text)
     out, pos = [], 0
     for m in _CODE_SPAN_RE.finditer(text):
-        out.append(_HTML_LIKE_RE.sub(r"\\<", text[pos:m.start()]))
+        out.append(_HTML_LIKE_RE.sub(_escape_lt, text[pos:m.start()]))
         out.append(m.group(0))
         pos = m.end()
-    out.append(_HTML_LIKE_RE.sub(r"\\<", text[pos:]))
+    out.append(_HTML_LIKE_RE.sub(_escape_lt, text[pos:]))
     return "".join(out)
 
 
