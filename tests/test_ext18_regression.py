@@ -97,9 +97,9 @@ class TestWordEnhancedCellPipes:
         out = _escape_cell_pipes(h)
         assert "a\\|b" in out and "\\\\|" not in out
 
-    def test_header_row_unchanged(self, tmp_path):
-        # No header inference: mammoth emits no <th>, the first row stays a
-        # data row exactly as before (only the pipe escape is new).
+    def test_first_row_becomes_header(self, tmp_path):
+        # mammoth emits no <th>; the first row is promoted to the Markdown
+        # header instead of markdownify's empty header row.
         from docx import Document as Docx
 
         d = Docx()
@@ -111,8 +111,8 @@ class TestWordEnhancedCellPipes:
         d.save(str(tmp_path / "h.docx"))
         md = _convert(tmp_path / "h.docx", enhanced_md=True).markdown
         lines = [ln for ln in md.splitlines() if ln.startswith("|")]
-        assert lines[0].replace(" ", "") == "|||"
-        assert "h1" in lines[2] and "a\\|b" in lines[3]
+        assert lines[0] == "| h1 | h2 |"
+        assert "a\\|b" in lines[2]
 
 
 # ── 3: Excel standard Markdown, one parse, same output ───────────

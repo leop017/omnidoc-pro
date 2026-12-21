@@ -8,6 +8,7 @@ to the exporter. The parsing pipeline (``mammoth`` + header/footer strip +
 
 from __future__ import annotations
 
+import copy
 import html as html_mod
 import io
 from pathlib import Path
@@ -117,7 +118,9 @@ class WordBuilder:
 
         if enhanced_md:
             result = mammoth.convert_to_html(buf)
-            content = html_to_md(_expand_rowspans(_escape_cell_pipes(result.value)))
+            content = html_to_md(
+                _promote_header_row(_expand_rowspans(_escape_cell_pipes(result.value)))
+            )
         else:
             result = mammoth.convert_to_markdown(buf)
             # mammoth backslash-escapes every punctuation char (e.g. in ids/dates);
@@ -175,34 +178,46 @@ def _escape_cell_pipes(html: str) -> str:
 
 
 def _expand_rowspans(html: str) -> str:
-    """Give each row a cell for every column a ``rowspan`` cell above covers.
+    """Give every row one cell per column, repeating a merged cell's content.
 
     mammoth writes a vertically merged Word cell as one ``<td rowspan="N">``
-    and leaves the covered cells out of the rows below. markdownify ignores
-    ``rowspan``, so those rows came out short and their cells shifted left
-    under the wrong columns. An empty cell (with the spanning cell's
-    ``colspan``) is inserted at each covered position. HTML without a
-    ``rowspan`` > 1 is returned unchanged, so the conversion is untouched.
+    and leaves the covered cells out of the rows below; a horizontally
+    merged cell is one ``<td colspan="N">``. A Markdown table has no spans:
+    markdownify ignores ``rowspan`` (rows came out short, cells shifted left)
+    and renders ``colspan`` as empty columns. Each covered position (below a
+    ``rowspan`` cell, or right of a ``colspan`` cell) therefore gets its own
+    cell holding a copy of the merged cell's content, so a Markdown row read
+    on its own still says which group it belongs to. Images and nested
+    tables are not copied (no repeated base64 data or image captions).
+    HTML without a span > 1 is returned unchanged.
     """
-    if "rowspan" not in html:
+    if "rowspan" not in html and "colspan" not in html:
         return html
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(html, "html.parser")
     changed = False
+
+    def _copy_of(cell):
+        new = soup.new_tag(cell.name)
+        for child in cell.contents:
+            new.append(copy.copy(child))
+        for tag in new.find_all(["img", "table"]):
+            tag.decompose()
+        return new
+
     for table in soup.find_all("table"):
-        # start column -> [rows still covered, colspan, cell tag name]
+        rows = [tr for tr in table.find_all("tr") if tr.find_parent("table") is table]
+        # Pass 1: rows. start column -> [rows still covered, colspan, source cell]
         pending: dict[int, list] = {}
-        for tr in table.find_all("tr"):
-            if tr.find_parent("table") is not table:
-                continue  # a nested table's row
+        for tr in rows:
             col = 0
 
             def _placeholders(before) -> None:
                 nonlocal col, changed
                 while col in pending:
-                    _, span, name = pending[col]
-                    ph = soup.new_tag(name)
+                    _, span, src = pending[col]
+                    ph = _copy_of(src)
                     if span > 1:
                         ph["colspan"] = str(span)
                     if before is None:
@@ -216,9 +231,9 @@ def _expand_rowspans(html: str) -> str:
             for cell in tr.find_all(["td", "th"], recursive=False):
                 _placeholders(cell)
                 span = _int_attr(cell, "colspan")
-                rows = _int_attr(cell, "rowspan")
-                if rows > 1:
-                    new_spans[col] = [rows - 1, span, cell.name]
+                nrows = _int_attr(cell, "rowspan")
+                if nrows > 1:
+                    new_spans[col] = [nrows - 1, span, cell]
                 col += span
             _placeholders(None)
             for start in list(pending):
@@ -226,6 +241,46 @@ def _expand_rowspans(html: str) -> str:
                 if pending[start][0] <= 0:
                     del pending[start]
             pending.update(new_spans)
+        # Pass 2: columns. Split every colspan cell into single cells.
+        for tr in rows:
+            for cell in tr.find_all(["td", "th"], recursive=False):
+                span = _int_attr(cell, "colspan")
+                if span > 1:
+                    for _ in range(span - 1):
+                        cell.insert_after(_copy_of(cell))
+                    changed = True
+                if cell.has_attr("colspan"):
+                    del cell["colspan"]
+                if cell.has_attr("rowspan"):
+                    del cell["rowspan"]
+    return str(soup) if changed else html
+
+
+def _promote_header_row(html: str) -> str:
+    """Make the first row of a table with no header cells its header row.
+
+    mammoth writes ``<th>`` only for rows marked "repeat as header row" in
+    Word. For any other table markdownify emits an empty header row (and its
+    separator) above the first row. Turning that table's first row into
+    ``<th>`` cells makes it the Markdown header instead; no text is lost.
+    Tables that already have a ``<th>`` and HTML without a table are
+    returned unchanged.
+    """
+    if "<table" not in html:
+        return html
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html, "html.parser")
+    changed = False
+    for table in soup.find_all("table"):
+        rows = [tr for tr in table.find_all("tr") if tr.find_parent("table") is table]
+        if not rows:
+            continue
+        if any(tr.find("th", recursive=False) for tr in rows):
+            continue
+        for cell in rows[0].find_all("td", recursive=False):
+            cell.name = "th"
+            changed = True
     return str(soup) if changed else html
 
 

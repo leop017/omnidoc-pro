@@ -587,15 +587,10 @@ class TestMergedHeaderRowspan:
         for cell in ("a1", "a2", "b1", "b2"):
             assert cell in content, f"missing {cell!r} in enhanced_md output"
 
-    def test_enhanced_md_2x2_merge_no_phantom_value(self, tmp_path):
-        """Regression: a 2x2 merged master in the enhanced-md path must not
-        spill its value into the merged legs. Before the fix, the leg-range
-        loop used range(0, rowspan)/range(0, colspan) (including the master
-        row/col) and stored the full "<td>..</td>" string into row_spans, so
-        unmerged adjacent cells inherited the master value and the column
-        layout shifted. The correct semantics mirror _build_html_table:
-        range(1, rowspan)/range(1, colspan) with a boolean marker, so the
-        legs render as empty placeholders."""
+    def test_enhanced_md_2x2_merge_fills_legs(self, tmp_path):
+        """Every leg of a 2x2 merge repeats the master value in the enhanced-md
+        path (a Markdown row has no spans, and a row read on its own must keep
+        its group), and the leg row keeps the 3-column layout."""
         from openpyxl import Workbook
 
         wb = Workbook()
@@ -613,14 +608,9 @@ class TestMergedHeaderRowspan:
         result = b.build(str(path), "md", True)
         assert result["errors"] == []
         lines = [ln for ln in result["sheets"][0]["content"].splitlines() if ln.startswith("|")]
-        # Header row (markdown): "H1" spans the merge (colspan visually), so it
-        # appears only once; "C3" stays in its own column.
-        assert "H1" in lines[0]
-        # The merged legs (row 2 of the sheet, markdown body row 1) must NOT
-        # repeat the master value "H1" — the bug emitted "H1 | H1 | c3_2".
-        body_row = lines[2]
-        assert "H1" not in body_row, f"master value leaked into merged legs: {body_row!r}"
-        # A 2x2 merge contributes an empty placeholder cell on its leg row, so
+        assert lines[0] == "| H1 | H1 | C3 |"
+        assert lines[2].split("|")[1:3] == [" H1 ", " H1 "]
+        # A 2x2 merge contributes a cell on its leg row, so
         # every row must keep a consistent 3-column layout.  The pre-fix leg-skip
         # collapsed the leg row to 2 cells and shifted c3_2 into column 2.
         for i, ln in enumerate(lines):
