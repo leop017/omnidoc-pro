@@ -30,6 +30,9 @@ _HEADING_RE = re.compile(r"^(#{1,6})(?:[^\S\n]+(.*?)|(?=\n))\s*$", re.MULTILINE)
 _CLOSING_HASHES_RE = re.compile(r"(?:^|(?<![ \t])[ \t]+)#+[ \t]*$")
 # A line opening or closing a fenced code block (``` or ~~~).
 _FENCE_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})", re.MULTILINE)
+# A GFM pipe-table row, and its delimiter row (``|---|:--:|``).
+_TABLE_ROW_RE = re.compile(r"^[ ]{0,3}\|.*\|[ \t]*$")
+_TABLE_DELIM_RE = re.compile(r"^[ ]{0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$")
 
 
 def _fenced_ranges(text: str, closed_only: bool = False) -> list[tuple[int, int]]:
@@ -197,11 +200,20 @@ class MarkdownChunker(ChunkerInterface):
                 prefix = [start]
                 for piece in pieces:
                     prefix.append(prefix[-1] + len(piece))
+                table_headers = self._table_headers(text)
                 for j, piece in enumerate(pieces):
+                    meta = {**doc.metadata, "header": header, "part": j}
+                    if j > 0:
+                        # A piece that starts mid-table gets the table's header
+                        # in metadata (not in ``text``, which must stay an
+                        # exact source slice), so RAG can restore column names.
+                        th = table_headers.get(prefix[j] - start)
+                        if th:
+                            meta["table_header"] = th
                     out.append(
                         make_chunk(
                             text=piece,
-                            metadata={**doc.metadata, "header": header, "part": j},
+                            metadata=meta,
                             index=index,
                             total=total,
                             start=prefix[j],
@@ -262,9 +274,50 @@ class MarkdownChunker(ChunkerInterface):
 
     @staticmethod
     def _split_long(text: str, size: int) -> list[str]:
+        """Split ``text`` into pieces of at most ``size`` characters.
+
+        A cut that would land inside a line is moved back to that line's
+        start, so a table row / list item is never cut in half. A line longer
+        than ``size`` cannot fit any piece and is still cut at ``size``. The pieces
+        concatenate back to ``text`` exactly, so source offsets are unchanged.
+        """
         if size <= 0:
             return [text]
         out: list[str] = []
-        for i in range(0, len(text), size):
-            out.append(text[i : i + size])
+        pos, n = 0, len(text)
+        while pos < n:
+            end = min(pos + size, n)
+            if end < n and text[end - 1] != "\n":
+                # The window ends mid-line. Move the cut back to that line's
+                # start when the whole line fits in the next piece; a line
+                # longer than ``size`` is cut anyway, so keep the full window.
+                line_start = text.rfind("\n", pos, end) + 1
+                line_end = text.find("\n", end)
+                line_end = n if line_end < 0 else line_end + 1
+                if line_start > pos and line_end - line_start <= size:
+                    end = line_start
+            out.append(text[pos:end])
+            pos = end
+        return out
+
+    @staticmethod
+    def _table_headers(text: str) -> dict[int, str]:
+        """Map the start offset of each pipe-table body row in ``text`` to its
+        table's header (header row + delimiter row). One linear pass.
+        """
+        out: dict[int, str] = {}
+        header: str | None = None
+        prev: str | None = None
+        pos = 0
+        for line in text.splitlines(keepends=True):
+            bare = line.rstrip("\r\n")
+            if header is not None and _TABLE_ROW_RE.match(bare):
+                out[pos] = header
+            elif (prev is not None and _TABLE_DELIM_RE.match(bare)
+                    and _TABLE_ROW_RE.match(prev)):
+                header = prev + "\n" + bare
+            else:
+                header = None
+            prev = bare
+            pos += len(line)
         return out

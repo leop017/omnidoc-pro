@@ -304,6 +304,43 @@ class TestMarkdownChunker(unittest.TestCase):
                 self.assertLessEqual(c.start_index, chunks[i - 1].end_index)
 
 
+    def test_split_never_cuts_table_row(self):
+        # Regression: max_chunk_size sliced at fixed offsets, so "| PO-007 |"
+        # was split into "| PO-0" / "07 |" and the ID became unsearchable.
+        rows = "\n".join(f"| PO-{i:03d} | {i * 100} |" for i in range(1, 15))
+        md = "# 采购\n\n| 编号 | 金额 |\n|---|---|\n" + rows + "\n\n尾注。"
+        chunks = MarkdownChunker().chunk(Document(text=md), {"max_chunk_size": 120})
+        self.assertGreater(len(chunks), 2)
+        self.assertEqual("".join(c.text for c in chunks), md)
+        for c in chunks:
+            self.assertLessEqual(len(c.text), 120)
+            self.assertEqual(md[c.start_index : c.end_index], c.text)
+        for i in range(1, 15):
+            self.assertTrue(any(f"| PO-{i:03d} | {i * 100} |" in c.text for c in chunks))
+
+    def test_split_piece_carries_table_header(self):
+        rows = "\n".join(f"| PO-{i:03d} | {i * 100} |" for i in range(1, 15))
+        md = "# 采购\n\n| 编号 | 金额 |\n|---|---|\n" + rows + "\n"
+        chunks = MarkdownChunker().chunk(Document(text=md), {"max_chunk_size": 120})
+        self.assertNotIn("table_header", chunks[0].metadata)
+        for c in chunks[1:]:
+            self.assertEqual(c.metadata["table_header"], "| 编号 | 金额 |\n|---|---|")
+
+    def test_no_table_header_outside_table(self):
+        md = "# H\n\n" + "\n".join(f"line {i} of prose" for i in range(40))
+        chunks = MarkdownChunker().chunk(Document(text=md), {"max_chunk_size": 100})
+        self.assertGreater(len(chunks), 1)
+        for c in chunks:
+            self.assertNotIn("table_header", c.metadata)
+
+    def test_line_longer_than_size_is_still_cut(self):
+        md = "# H\n\n" + "x" * 500
+        chunks = MarkdownChunker().chunk(Document(text=md), {"max_chunk_size": 120})
+        self.assertEqual("".join(c.text for c in chunks), md)
+        self.assertTrue(all(len(c.text) <= 120 for c in chunks))
+        self.assertEqual(len(chunks[0].text), 120)
+
+
 class TestMakeChunkMetadataCopiesNestedLists(unittest.TestCase):
     """Regression: ``make_chunk`` must NOT leak the Deep Engine's nested
     ``metadata["sheets"]`` list across chunks or back into the source
