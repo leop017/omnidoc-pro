@@ -143,22 +143,33 @@ _NUMERIC_RE = re.compile(
 )
 
 
-# Currency words around an amount: ``RMB 1,000``, ``US$5``, ``1,000元``.
+# Currency words around an amount: ``RMB 1,000``, ``US$5``, ``人民币1000``,
+# ``1,000元``, ``500美元``. Case-insensitive, so ``rmb 100`` counts too.
 _CURRENCY_AFFIX_RE = re.compile(
-    r"^(?:(?:RMB|CNY|USD|HKD|EUR)\s*|(?:US|HK)(?=\$))"
-    r"|\s*(?:[万亿]?元|RMB|CNY|USD|HKD|EUR)$"
+    r"^(?:(?:RMB|CNY|USD|HKD|EUR)\s*|人民币\s*|(?:US|HK)(?=\$))"
+    r"|\s*(?:[万亿]?(?:元|美元|港元|港币|欧元|日元)|RMB|CNY|USD|HKD|EUR)$",
+    re.IGNORECASE,
 )
+
+
+def _strip_currency(t: str) -> str:
+    # ``(RMB 500)``: the currency sits inside the brackets of a negative
+    # amount, so strip it there and keep the brackets.
+    if len(t) > 2 and t[0] in "(（" and t[-1] in ")）":
+        return t[0] + _CURRENCY_AFFIX_RE.sub("", t[1:-1].strip()) + t[-1]
+    return _CURRENCY_AFFIX_RE.sub("", t)
 
 
 def looks_numeric(text: str) -> bool:
     """True for a cell that holds a number: ``1234``, ``-1,234.50``, ``12%``,
-    ``¥1,000``, ``(500)``, ``1e-05``. Used so merged numbers are not copied
-    into every covered cell, where a sum would count them more than once.
+    ``¥1,000``, ``(500)``, ``1e-05``, ``1,000元``, ``(RMB 500)``. Used so
+    merged numbers are not copied into every covered cell, where a sum would
+    count them more than once.
     """
     t = text.strip()
     if not t or not any(c.isdigit() for c in t):
         return False
-    return bool(_NUMERIC_RE.match(_CURRENCY_AFFIX_RE.sub("", t)))
+    return bool(_NUMERIC_RE.match(_strip_currency(t)))
 
 
 def merge_fill_value(value: str, mode: str) -> str:

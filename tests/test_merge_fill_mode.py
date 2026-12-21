@@ -108,6 +108,11 @@ def test_cli_rejects_bad_merge_fill(tmp_path):
         ("5万元", True), ("1,000 USD", True), ("RMB 1,000 元", True),
         ("2026-12-21", False), ("A1", False), ("合计", False), ("-", False), ("", False),
         ("RMB", False), ("元", False), ("2025年", False), ("合计 100元", False),
+        ("rmb 100", True), ("人民币1000", True), ("(RMB 500)", True),
+        ("（人民币500元）", True), ("500美元", True), ("3亿港元", True),
+        ("1,000 欧元", True), ("100万日元", True),
+        ("美元", False), ("人民币", False), ("单元", False), ("第3单元", False),
+        ("( RMB )", False), ("100元/月", False), ("3元5角", False),
     ],
 )
 def test_looks_numeric(text, numeric):
