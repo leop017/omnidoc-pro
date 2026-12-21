@@ -34,13 +34,13 @@ def test_word_enhanced_md_vertical_merge_keeps_columns(tmp_path):
     d.save(p)
     rows = _md_rows(WordBuilder().build(str(p), "md", True)["content"])
     rows = [r for r in rows if any(r)]
-    assert rows == [["G", "a", "b"], ["", "c", "d"], ["e", "f", "g"]]
+    assert rows == [["G", "a", "b"], ["G", "c", "d"], ["e", "f", "g"]]
 
 
 def test_expand_rowspans_noop_without_rowspan():
     from omnidoc.engines.deep._word import _expand_rowspans
 
-    html = '<table><tr><td colspan="2">a</td></tr><tr><td>b</td><td>c</td></tr></table><p>x</p>'
+    html = "<table><tr><td>a</td><td>a2</td></tr><tr><td>b</td><td>c</td></tr></table><p>x</p>"
     assert _expand_rowspans(html) is html
     html2 = "<p>the word rowspan in text</p>"
     assert _expand_rowspans(html2) is html2
@@ -55,7 +55,7 @@ def test_expand_rowspans_trailing_and_colspan():
         "<tr><td>c</td><td>d</td></tr><tr><td>e</td><td>f</td><td>g</td><td>h</td></tr></table>"
     )
     rows = _md_rows(html_to_md(_expand_rowspans(html)))
-    assert rows[-2:] == [["c", "d", "", ""], ["e", "f", "g", "h"]]
+    assert [r for r in rows if any(r)] == [["a", "b", "M", "M"], ["c", "d", "M", "M"], ["e", "f", "g", "h"]]
 
 
 def test_excel_json_single_row_sheet_keeps_headers(tmp_path):

@@ -366,11 +366,11 @@ class ExcelBuilder:
     ) -> str:
         # Note: Unlike _build_html_table (which emits rowspan/colspan
         # attributes), the markdown path renders a plain table with no
-        # attributes.  Every merge leg therefore renders as its own empty
-        # ``&nbsp;`` placeholder cell so that rows keep a consistent column
-        # count (e.g. a 2x2 merge contributes a <td> on both its master row
-        # and its leg row).  Skipping legs used to collapse those rows and
-        # shift subsequent columns.
+        # attributes.  Every merge leg therefore renders as its own cell so
+        # that rows keep a consistent column count, and each leg repeats the
+        # merge's (master) value: a Markdown row is read on its own (one row
+        # per RAG chunk line), so a blank leg would lose which group the row
+        # belongs to.  This was the original behaviour; 0.3.3 dropped it.
         html_rows = ["<table>"]
         for row_idx, row_data in enumerate(rows_data, start=1):
             cells = []
@@ -380,20 +380,13 @@ class ExcelBuilder:
                 cell_info = merged_map.get(key)
                 tag = "th" if row_idx == 1 else "td"
                 if cell_info and not cell_info.is_master:
-                    cells.append(f"<{tag}>&nbsp;</{tag}>")
-                    continue
-                if cell_info and cell_info.is_master:
-                    if value is not None and str(value).strip() != "":
-                        cell_value = html_mod.escape(escape_md_cell(str(value)))
-                    else:
-                        cell_value = "&nbsp;"
-                    cells.append(f"<{tag}>{cell_value}</{tag}>")
+                    master = rows_data[cell_info.min_row - 1]
+                    value = master[cell_info.min_col - 1] if cell_info.min_col <= len(master) else ""
+                if value is not None and str(value).strip() != "":
+                    cell_value = html_mod.escape(escape_md_cell(str(value)))
                 else:
-                    if value is not None and str(value).strip() != "":
-                        cell_value = html_mod.escape(escape_md_cell(str(value)))
-                    else:
-                        cell_value = "&nbsp;"
-                    cells.append(f"<{tag}>{cell_value}</{tag}>")
+                    cell_value = "&nbsp;"
+                cells.append(f"<{tag}>{cell_value}</{tag}>")
             html_rows.append("<tr>" + "".join(cells) + "</tr>")
         html_rows.append("</table>")
         return html_to_md("\n".join(html_rows))

@@ -306,7 +306,8 @@ class TestFullRowMerge:
         r = _convert(p, enhanced_md=enhanced)
         assert r.metadata["sheets"][0]["cols"] == 5
         rows = [ln for ln in r.markdown.splitlines() if ln.startswith("|")]
-        assert rows[0] == "| | | 标题 | | |"
+        title = "| | | 标题 | 标题 | 标题 |" if enhanced else "| | | 标题 | | |"
+        assert rows[0] == title
         assert rows[2] == "| | | h0 | h1 | h2 |"
         assert rows[3] == "| | | 0 | 1 | 2 |"
 
