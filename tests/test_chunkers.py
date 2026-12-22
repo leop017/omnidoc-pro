@@ -340,6 +340,15 @@ class TestMarkdownChunker(unittest.TestCase):
         self.assertTrue(all(len(c.text) <= 120 for c in chunks))
         self.assertEqual(len(chunks[0].text), 120)
 
+    def test_markdown_split_at_delimiter_row_keeps_column_names(self):
+        from omnidoc.core.document import Document
+        from omnidoc.processors.chunkers.markdown import MarkdownChunker
+
+        text = "## S\n\n| PO | Amt |\n|----|-----|\n| 001 | 100 |\n| 002 | 200 |\n"
+        chunks = MarkdownChunker().chunk(Document(text=text), {"max_chunk_size": 30})
+        piece = next(c for c in chunks if c.text.startswith("|----"))
+        assert piece.metadata["table_header"] == "| PO | Amt |"
+
 
 class TestMakeChunkMetadataCopiesNestedLists(unittest.TestCase):
     """Regression: ``make_chunk`` must NOT leak the Deep Engine's nested

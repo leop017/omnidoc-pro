@@ -157,6 +157,8 @@ def _strip_currency(t: str) -> str:
     # amount, so strip it there and keep the brackets.
     if len(t) > 2 and t[0] in "(（" and t[-1] in ")）":
         return t[0] + _CURRENCY_AFFIX_RE.sub("", t[1:-1].strip()) + t[-1]
+    if t[:1] in ("-", "+", "−"):
+        return t[0] + _CURRENCY_AFFIX_RE.sub("", t[1:].lstrip())
     return _CURRENCY_AFFIX_RE.sub("", t)
 
 

@@ -316,6 +316,9 @@ class MarkdownChunker(ChunkerInterface):
             elif (prev is not None and _TABLE_DELIM_RE.match(bare)
                     and _TABLE_ROW_RE.match(prev)):
                 header = prev + "\n" + bare
+                # A piece may start at the delimiter row itself; it already
+                # holds that row, so give it the column names only.
+                out[pos] = prev
             else:
                 header = None
             prev = bare

@@ -142,3 +142,11 @@ def test_word_intraword_underscore_unescaped(tmp_path):
     d.save(p)
     md = WordBuilder().build(str(p), "md", True)["content"]
     assert "PO_2026_0115 和 snake_case 以及 \\_边界\\_" in md
+
+
+def test_signed_currency_code_is_numeric():
+    from omnidoc.engines.deep._utils import looks_numeric
+
+    for text in ("-RMB 500", "-US$500", "+CNY 5", "-人民币500元"):
+        assert looks_numeric(text), text
+    assert not looks_numeric("- 条款1")
