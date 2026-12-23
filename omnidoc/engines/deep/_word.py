@@ -354,8 +354,55 @@ def _normalize_tables(html: str, merge_fill: str = "text") -> str:
     changed = False
     if "rowspan" in html or "colspan" in html:
         changed = _expand_spans_in_soup(soup, merge_fill)
+    changed = _flatten_cell_blocks(soup) or changed
     changed = _promote_header_in_soup(soup) or changed
     return str(soup) if changed else html
+
+
+def _flatten_cell_blocks(soup) -> bool:
+    """Make block content that breaks a Markdown cell into paragraphs.
+
+    A nested table becomes one paragraph per row (cells joined by " / ");
+    a heading inside a cell becomes a paragraph.
+    """
+    changed = False
+    for head in soup.find_all(re.compile(r"^h[1-6]$")):
+        if head.find_parent(["td", "th"]) is not None:
+            head.name = "p"
+            changed = True
+    # A one-cell table around another table is only a layout frame: drop the
+    # frame so the inner table keeps its columns. Outermost first.
+    for table in soup.find_all("table"):
+        if table.decomposed or table.find_parent(["td", "th"]) is not None:
+            continue
+        cells = [c for c in table.find_all(["td", "th"]) if c.find_parent("table") is table]
+        if len(cells) == 1 and cells[0].find("table") is not None:
+            inner = list(cells[0].contents)
+            for child in inner:
+                table.insert_before(child)
+            table.decompose()
+            changed = True
+    # Innermost first, so a table is flattened after the tables inside it.
+    for table in reversed(soup.find_all("table")):
+        if table.find_parent(["td", "th"]) is None:
+            continue
+        for tr in table.find_all("tr"):
+            line = soup.new_tag("p")
+            for i, cell in enumerate(tr.find_all(["td", "th"], recursive=False)):
+                if i:
+                    line.append(" / ")
+                for j, child in enumerate(list(cell.contents)):
+                    if getattr(child, "name", None) == "p":
+                        if j:
+                            line.append(" ")
+                        for part in list(child.contents):
+                            line.append(part)
+                    else:
+                        line.append(child)
+            table.insert_before(line)
+        table.decompose()
+        changed = True
+    return changed
 
 
 def _int_attr(cell, name: str) -> int:
