@@ -20,3 +20,13 @@ def test_one_cell_frame_keeps_inner_columns():
                  f"<table><tr><td><table><tr><td>{inner}</td></tr></table></td></tr></table>"):
         md = html_to_md(_normalize_tables(html))
         assert "| a | b |" in md and "| 1 | 2 |" in md
+
+
+def test_merged_single_cell_frame_is_unwrapped():
+    from omnidoc.engines.deep._word import _normalize_tables
+
+    out = _normalize_tables(
+        '<table><tr><td colspan="3"><table><tr><td><p>a</p></td><td><p>b</p></td>'
+        "</tr></table></td></tr></table>"
+    )
+    assert out == "<table><tr><th><p>a</p></th><th><p>b</p></th></tr></table>"

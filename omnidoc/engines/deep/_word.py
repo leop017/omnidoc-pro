@@ -351,20 +351,17 @@ def _normalize_tables(html: str, merge_fill: str = "text") -> str:
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(html, "html.parser")
-    changed = False
+    # Before span expansion, which would split a merged frame cell into several.
+    changed = _demote_headings_and_unframe(soup)
     if "rowspan" in html or "colspan" in html:
-        changed = _expand_spans_in_soup(soup, merge_fill)
+        changed = _expand_spans_in_soup(soup, merge_fill) or changed
     changed = _flatten_cell_blocks(soup) or changed
     changed = _promote_header_in_soup(soup) or changed
     return str(soup) if changed else html
 
 
-def _flatten_cell_blocks(soup) -> bool:
-    """Make block content that breaks a Markdown cell into paragraphs.
-
-    A nested table becomes one paragraph per row (cells joined by " / ");
-    a heading inside a cell becomes a paragraph.
-    """
+def _demote_headings_and_unframe(soup) -> bool:
+    """Headings in cells become paragraphs; one-cell frame tables are removed."""
     changed = False
     for head in soup.find_all(re.compile(r"^h[1-6]$")):
         if head.find_parent(["td", "th"]) is not None:
@@ -382,6 +379,16 @@ def _flatten_cell_blocks(soup) -> bool:
                 table.insert_before(child)
             table.decompose()
             changed = True
+    return changed
+
+
+def _flatten_cell_blocks(soup) -> bool:
+    """Make block content that breaks a Markdown cell into paragraphs.
+
+    A nested table becomes one paragraph per row (cells joined by " / ");
+    a heading inside a cell becomes a paragraph.
+    """
+    changed = False
     # Innermost first, so a table is flattened after the tables inside it.
     for table in reversed(soup.find_all("table")):
         if table.find_parent(["td", "th"]) is None:
