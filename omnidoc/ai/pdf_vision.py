@@ -119,6 +119,19 @@ class _Truncated(str):
     """A transcript the model did not finish."""
 
 
+def _close_open_fence(text: str) -> str:
+    """Close a fence left open by a cut-off answer, so it cannot swallow later pages."""
+    opener = ""
+    for line in text.split("\n"):
+        line = line.rstrip("\r")
+        if not opener:
+            m = _OPEN_FENCE_RE.match(line)
+            opener = m.group(1) if m else ""
+        elif re.match(rf"^ {{0,3}}{opener[0]}{{{len(opener)},}}[ \t]*$", line):
+            opener = ""
+    return f"{text}\n{opener}" if opener else text
+
+
 def _transcribe_one(client: Any, llm: dict[str, Any], data_uri: str) -> str:
     """Blocking transcription of one rendered page (runs in a worker thread)."""
     prompt = llm.get("pdf_vision_prompt") or DEFAULT_PROMPT
@@ -141,7 +154,7 @@ def _transcribe_one(client: Any, llm: dict[str, Any], data_uri: str) -> str:
         return ""
     text = _strip_fence(_content_text(choice.message.content))
     if text and getattr(choice, "finish_reason", None) in ("length", "content_filter"):
-        return _Truncated(text)
+        return _Truncated(_close_open_fence(text))
     return text
 
 

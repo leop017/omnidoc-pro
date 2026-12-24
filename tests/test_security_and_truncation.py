@@ -70,3 +70,19 @@ def test_truncated_transcript_is_reported(tmp_path, finish_reason, warned):
 
     assert "total 1,2" in markdown
     assert any("不完整" in w for w in warnings) is warned
+
+
+@pytest.mark.parametrize(
+    "answer, closed",
+    [
+        ("```markdown\ntotal 1,2", "```markdown\ntotal 1,2\n```"),
+        ("a\n~~~~\nb", "a\n~~~~\nb\n~~~~"),
+        ("```\nx\n```\ny", "```\nx\n```\ny"),
+    ],
+)
+def test_cut_off_fence_is_closed(answer, closed):
+    from omnidoc.ai.pdf_vision import _transcribe_one
+
+    client = _Client(answer, "length")
+
+    assert _transcribe_one(client, _LLM, "data:image/png;base64,") == closed
