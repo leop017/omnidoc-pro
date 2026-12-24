@@ -396,6 +396,8 @@ def _on_convert(
     cfg_dict = cfg.to_engine_kwargs()
     used_names: set[str] = set()
     cfg_dict["_used_output_names"] = used_names
+    # An upload must not make the server read other files on this machine.
+    cfg_dict["_remote_images_only"] = True
     results = get_controller().convert_batch(sources, cfg_dict)
 
     md_parts, status_lines = [], []

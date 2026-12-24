@@ -256,6 +256,10 @@ def _resolve_ip(url: str):
 
 
 def _is_private_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    # IPv4-mapped IPv6 reaches the IPv4 host, so that address must pass too.
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None and _is_private_ip(mapped):
+        return True
     if (
         ip.is_private
         or ip.is_loopback

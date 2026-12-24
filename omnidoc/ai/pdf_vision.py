@@ -115,6 +115,10 @@ def _strip_fence(text: str) -> str:
     return text
 
 
+class _Truncated(str):
+    """A transcript the model did not finish."""
+
+
 def _transcribe_one(client: Any, llm: dict[str, Any], data_uri: str) -> str:
     """Blocking transcription of one rendered page (runs in a worker thread)."""
     prompt = llm.get("pdf_vision_prompt") or DEFAULT_PROMPT
@@ -133,7 +137,12 @@ def _transcribe_one(client: Any, llm: dict[str, Any], data_uri: str) -> str:
     )
     choices = _choices(resp)
     choice = choices[0] if choices else None
-    return _strip_fence(_content_text(choice.message.content)) if choice else ""
+    if not choice:
+        return ""
+    text = _strip_fence(_content_text(choice.message.content))
+    if text and getattr(choice, "finish_reason", None) in ("length", "content_filter"):
+        return _Truncated(text)
+    return text
 
 
 def _page_segments(markdown: str, page_count: int) -> Optional[list[str]]:
@@ -233,6 +242,9 @@ def apply_pdf_vision(
     transcripts = {i: t for i, t in zip(todo, texts) if t}
     metadata["pages_transcribed"] = [i + 1 for i in todo if i in transcripts]
     metadata["pages_failed"] = [i + 1 for i in todo if i not in transcripts]
+    cut = [str(i + 1) for i, t in zip(todo, texts) if isinstance(t, _Truncated)]
+    if cut:
+        warnings.append("PDF 视觉转写不完整（模型提前停止），请核对原文：第 " + "、".join(cut) + " 页")
     if failures:
         warnings.append("PDF 视觉转写失败：" + "；".join(failures[:3]))
     elif metadata["pages_failed"]:

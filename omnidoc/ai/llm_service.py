@@ -534,7 +534,7 @@ class LlmEnhancer(EnhancerInterface):
         # and send a local file. Skipped refs keep their slot (empty desc) so
         # descriptions stay aligned with the refs in the Markdown.
         allowed = [True] * len(refs)
-        if _is_url_source(result.source):
+        if _is_url_source(result.source) or config.get("_remote_images_only"):
             allowed = [_is_remote_or_inline(url) for _, url in refs]
             if not any(allowed):
                 return result
