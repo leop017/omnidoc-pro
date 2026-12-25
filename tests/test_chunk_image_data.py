@@ -18,7 +18,7 @@ def _short(s):
     return s.replace(PAYLOAD, "...")
 
 
-@pytest.mark.parametrize("strategy", ["fixed", "sentence", "markdown"])
+@pytest.mark.parametrize("strategy", ["fixed", "sentence", "markdown", "token"])
 @pytest.mark.parametrize("size", [7, 20, 512])
 def test_no_payload_and_offsets_point_into_original(strategy, size):
     cfg = {"chunk_size": size, "chunk_overlap": 3, "max_chunk_size": size}
@@ -32,7 +32,7 @@ def test_no_payload_and_offsets_point_into_original(strategy, size):
         assert c.text in _short(covered)
 
 
-@pytest.mark.parametrize("strategy", ["fixed", "sentence", "markdown"])
+@pytest.mark.parametrize("strategy", ["fixed", "sentence", "markdown", "token"])
 def test_text_without_image_data_is_unchanged(strategy):
     text = "# t\n\n普通段落。\n\n`data:image/png;base64,` 说明\n"
     cfg = {"chunk_size": 10, "chunk_overlap": 2}

@@ -4,6 +4,7 @@
 
 ## 版本
 
+- [0.7.1](./0.7.1.md) — 测试覆盖完善（image_data 加 token 策略 + Windows 长文件名 skip）
 - [0.7.0](./0.7.0.md) — 图片数据不入 RAG chunk（Word 输出 base64 payload 缩短为占位，偏移映射回原文）
 - [0.6.9](./0.6.9.md) — Excel 输出应用 `_INTRAWORD_UNDERSCORE_RE` 与 Word 路径对齐（ID 可搜索）；mammoth 最低版本 1.6.0 → 1.11.0
 - [0.6.8](./0.6.8.md) — 补发：视觉转写截断后闭合代码围栏（PyPI 0.6.7 未包含此修复）

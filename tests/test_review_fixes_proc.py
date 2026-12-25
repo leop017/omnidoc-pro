@@ -8,6 +8,8 @@ P6  a bare ``#`` line is an empty heading, not a heading for the next line.
 """
 
 from pathlib import Path
+import os
+import sys
 
 import pytest
 
@@ -130,6 +132,10 @@ class TestLongDownloadNames:
     LONG_URL = "https://news.example.com/" + "/".join(["section-with-a-long-slug-name"] * 9) + "/article"
 
     @pytest.mark.parametrize("src", [LONG_CJK, LONG_URL])
+    @pytest.mark.skipif(
+        sys.platform == "win32" and not os.environ.get("PYTHON_LONGPATH"),
+        reason="Windows MAX_PATH (260); set PYTHON_LONGPATH=1 to test",
+    )
     def test_long_name_fits_255_bytes(self, src, tmp_path: Path):
         stem = safe_download_stem(src)
         assert len(stem.encode("utf-8")) <= 200
