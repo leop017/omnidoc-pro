@@ -219,6 +219,9 @@ def _build_config(
     pdf_vision: bool = False,
     encoding: str = "",
     no_clean: bool = False,
+    excel_zero_pad: bool = False,
+    word_legacy_md: bool = False,
+    merge_fill: str = "text",
 ) -> OmniDocConfig:
     cfg = OmniDocConfig(
         output_fmt=output_fmt,
@@ -226,6 +229,10 @@ def _build_config(
         deep_first=bool(deep_first),
         allow_fallback=bool(allow_fallback),
         offline_mode=bool(offline_mode),
+        excel_zero_pad=bool(excel_zero_pad),
+        word_legacy_md=bool(word_legacy_md),
+        # Same normalisation as the CLI (invalid/cleared value falls back to text).
+        merge_fill=(merge_fill or "text").strip().lower(),
     )
     cfg.chunking.enabled = bool(chunking_enabled)
     # Same default as _validate_chunking, so a cleared radio (None) is
@@ -341,6 +348,9 @@ def _on_convert(
     pdf_vision=False,
     encoding="",
     no_clean=False,
+    excel_zero_pad=False,
+    word_legacy_md=False,
+    merge_fill="text",
 ):
     """Convert every uploaded file / URL via the controller (batch-safe)."""
     # gr.File(type="filepath") hands the callback plain path *strings*;
@@ -385,7 +395,7 @@ def _on_convert(
         output_fmt, enhanced_md, deep_first, allow_fallback,
         chunking_enabled, chunk_strategy, chunk_size, chunk_overlap, chunk_max_size,
         offline_mode, llm_enabled, llm_base_url, llm_api_key, llm_model, llm_prompt, llm_provider,
-        pdf_vision, encoding, no_clean,
+        pdf_vision, encoding, no_clean, excel_zero_pad, word_legacy_md, merge_fill,
     )
     out_dir = tempfile.mkdtemp(prefix="omnidoc_webui_")
     cfg.output_dir = out_dir
@@ -467,10 +477,26 @@ def build_app() -> gr.Blocks:
                         label="输出格式（html/json 仅对 Word/Excel 生效）",
                     )
                     enhanced_md = gr.Checkbox(False, label="增强 Markdown（经 HTML 构建器）")
+                    word_legacy_md = gr.Checkbox(
+                        False,
+                        label="Word 使用旧版 Markdown（表格拆成逐格段落）",
+                        info="与「增强 Markdown」同用时以后者为准",
+                    )
                     deep_first = gr.Checkbox(True, label="Word/Excel 优先走深度引擎")
                     allow_fallback = gr.Checkbox(True, label="失败时降级到 MarkItDown")
                     no_clean = gr.Checkbox(
                         False, label="关闭默认清洗（保留页码、重复行等原始内容，适合发票、对账单）"
+                    )
+                    excel_zero_pad = gr.Checkbox(
+                        False,
+                        label="Excel：保留款号/物料号前导零",
+                        info="纯零数字格式（如 000000）按 Excel 显示值补零，避免编号丢前导零",
+                    )
+                    merge_fill = gr.Radio(
+                        ["text", "all", "none"],
+                        value="text",
+                        label="合并单元格填充（Markdown 表格）",
+                        info="text 填入文本、数字只留在首格；all 全部填入；none 留空",
                     )
                     offline_mode = gr.Checkbox(False, label="离线模式（跳过 LLM 增强；网页抓取与音频转写仍会联网）")
                     chunking_enabled = gr.Checkbox(False, label="启用 RAG 分块")
@@ -526,7 +552,8 @@ def build_app() -> gr.Blocks:
                 chunking_enabled, chunk_strategy, chunk_size, chunk_overlap,
                 chunk_max_size,
                 offline_mode, llm_enabled, llm_base_url, llm_api_key, llm_model, llm_prompt,
-                llm_provider, pdf_vision, encoding, no_clean],
+                llm_provider, pdf_vision, encoding, no_clean, excel_zero_pad,
+                word_legacy_md, merge_fill],
         outputs=[md_out, status_box, count_box, file_out],
     )
     return app

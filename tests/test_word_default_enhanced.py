@@ -59,6 +59,9 @@ def test_config_and_cli_carry_word_legacy_md():
 
     args = ("md", False, True, True, False, "fixed", 512, 64, 0, True, False, "", "", "", "")
     assert _build_config(*args, word_legacy_md=True).word_legacy_md is True
+    webui = pytest.importorskip("omnidoc.ui.webui")
+    assert webui._build_config(*args).word_legacy_md is False
+    assert webui._build_config(*args, word_legacy_md=True).word_legacy_md is True
 
 
 @pytest.mark.parametrize(

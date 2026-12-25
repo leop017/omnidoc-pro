@@ -4,6 +4,7 @@
 
 ## 版本
 
+- [0.8.0](./0.8.0.md) — Excel 前导零保留（纯零格式按显示值补零）；`merge_fill` / `word_legacy_md` / `excel_zero_pad` 在 WebUI 与 CLI 对齐
 - [0.7.2](./0.7.2.md) — Word 单元格/标题图片保留；旧版转义 data URI 可识别；LLM 失败信息不再被 base64 淹没
 - [0.7.1](./0.7.1.md) — 测试覆盖完善（image_data 加 token 策略 + Windows 长文件名 skip）
 - [0.7.0](./0.7.0.md) — 图片数据不入 RAG chunk（Word 输出 base64 payload 缩短为占位，偏移映射回原文）

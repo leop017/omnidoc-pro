@@ -140,7 +140,9 @@ class DeepEngine(EngineInterface):
         if ext in (".xls", ".xlsx"):
             from omnidoc.engines.deep import ExcelBuilder
 
-            built = ExcelBuilder(_merge_fill(config)).build(source, output_fmt, enhanced, sheets)
+            built = ExcelBuilder(
+                _merge_fill(config), bool(config.get("excel_zero_pad", False))
+            ).build(source, output_fmt, enhanced, sheets)
             if not built["sheets"]:
                 raise RuntimeError(f"Excel 转换失败： {built['errors']}")
             return self._join(built, output_fmt)
@@ -178,7 +180,9 @@ class DeepEngine(EngineInterface):
             elif kind in (".xls", ".xlsx"):
                 from omnidoc.engines.deep import ExcelBuilder
 
-                built = ExcelBuilder(_merge_fill(config)).build(source, output_fmt, enhanced, sheets)
+                built = ExcelBuilder(
+                    _merge_fill(config), bool(config.get("excel_zero_pad", False))
+                ).build(source, output_fmt, enhanced, sheets)
                 result = self._result_multi(built, output_fmt, source, config, output_dir)
             elif kind == ".doc":
                 from omnidoc.engines.deep import DocBuilder
@@ -312,6 +316,8 @@ class DeepEngine(EngineInterface):
         # Content and status are unchanged; the message only tells an empty
         # formula cell apart from a genuinely empty one.
         add = result.add_error if as_error else result.add_warning
+        if built.get("zero_pad_error"):
+            add(f"读取数字格式失败，编号未补零： {built['zero_pad_error']}")
         for sn, count, coords in built.get("uncached_formulas", []):
             more = " 等" if count > len(coords) else ""
             add(

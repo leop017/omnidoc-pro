@@ -40,8 +40,61 @@ class _XlsMergeRange:
         self.bounds = (min_col, min_row, max_col, max_row)
 
 
+# A number format made only of zeros (``000000``), optionally with ``;@``.
+_ZERO_FORMAT_RE = re.compile(r"(0{2,})(?:;@)?")
+
+
+def _zero_padded(value: Any, number_format: Optional[str]) -> Optional[str]:
+    """``value`` as Excel shows it under a zero-only format, else ``None``."""
+    m = _ZERO_FORMAT_RE.fullmatch(number_format or "")
+    if (
+        not m
+        or isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or value < 0
+        or value != int(value)
+    ):
+        return None
+    return str(int(value)).zfill(len(m.group(1)))
+
+
+def _zero_padded_cells(input_path: str, ext: str, sheet_names: list[str]):
+    """Yield ``(sheet, row, col, text)`` (0-based) for zero-formatted numbers."""
+    if ext == ".xls":
+        import xlrd
+
+        book = xlrd.open_workbook(input_path, formatting_info=True)
+        for sn in sheet_names:
+            sheet = book.sheet_by_name(sn)
+            for r in range(sheet.nrows):
+                for c in range(sheet.ncols):
+                    if sheet.cell_type(r, c) != xlrd.XL_CELL_NUMBER:
+                        continue
+                    xf = book.xf_list[sheet.cell_xf_index(r, c)]
+                    fmt = book.format_map[xf.format_key].format_str
+                    text = _zero_padded(sheet.cell_value(r, c), fmt)
+                    if text is not None:
+                        yield sn, r, c, text
+        return
+    wb = load_workbook(input_path, read_only=True, data_only=True)
+    try:
+        for sn in sheet_names:
+            ws = wb[sn]
+            # As pandas does: a wrong stored dimension must not truncate rows.
+            ws.reset_dimensions()
+            for r, row in enumerate(ws.rows):
+                for c, cell in enumerate(row):
+                    text = _zero_padded(cell.value, getattr(cell, "number_format", None))
+                    if text is not None:
+                        yield sn, r, c, text
+    finally:
+        wb.close()
+
+
 class ExcelBuilder:
-    def __init__(self, merge_fill: str = "text"):
+    def __init__(self, merge_fill: str = "text", zero_pad: bool = False):
+        # Opt-in: show numbers with a zero-only format as Excel does (000123).
+        self.zero_pad = zero_pad
         self.logger = get_logger()
         # Enhanced Markdown only: what a cell covered by a merge shows
         # (see ``merge_fill_value``). html/json keep the merge spans.
@@ -233,6 +286,24 @@ class ExcelBuilder:
         for row in range(info.min_row, info.max_row + 1):
             for col in range(info.min_col, info.max_col + 1):
                 yield (row, col)
+
+    def _apply_zero_pad(self, input_path: str, ext: str, all_sheets: dict) -> Optional[str]:
+        """Pad zero-formatted numbers in place; return the reason on failure.
+
+        Formats are read in full before any cell changes, so a failure leaves
+        every value as it was rather than padding only some of them.
+        """
+        try:
+            cells = list(_zero_padded_cells(input_path, ext, list(all_sheets)))
+        except Exception as e:  # noqa: BLE001 - optional step, keep converting
+            self.logger.warning("读取数字格式失败，跳过补零： %s", e)
+            return str(e) or type(e).__name__
+        # header=None: DataFrame positions are the sheet's own row/column.
+        for sn, r, c, text in cells:
+            df = all_sheets[sn]
+            if r < df.shape[0] and c < df.shape[1]:
+                df.iat[r, c] = text
+        return None
 
     # ── content builders ───────────────────────────────────────
 
@@ -557,6 +628,7 @@ class ExcelBuilder:
             }
 
         sheet_names = list(all_sheets.keys())
+        zero_pad_error = self._apply_zero_pad(input_path, ext, all_sheets) if self.zero_pad else None
         merged_cache = self._load_merged_cache(input_path, ext, sheet_names)
         sn_overrides = dict(zip(sheet_names, unique_cleaned_suffixes(sheet_names)))
 
@@ -615,6 +687,7 @@ class ExcelBuilder:
             "errors": errors,
             "skipped": skipped,
             "uncached_formulas": uncached,
+            "zero_pad_error": zero_pad_error,
             "stem": stem,
             "source_name": source_name,
             "metadata": {

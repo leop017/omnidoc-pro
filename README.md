@@ -26,7 +26,7 @@
 
 | 特性 | 说明 |
 |------|------|
-| **深度解析** | Word（`.docx`）/ Excel（`.xlsx`）深度解析：Word 输出 Markdown 表格（首行作表头），合并单元格的文本填到它覆盖的每一格，每行单独切块也不丢分组（数字只留在首格，避免求和重复计算，可用 `--merge-fill` 调整）；Excel 数字按原值输出，没有 `NaN` / `Unnamed` 填充 |
+| **深度解析** | Word（`.docx`）/ Excel（`.xlsx`）深度解析：Word 输出 Markdown 表格（首行作表头），合并单元格的文本填到它覆盖的每一格，每行单独切块也不丢分组（数字只留在首格，避免求和重复计算，可用 `--merge-fill` 调整）；Excel 数字按原值输出（CLI `--excel-zero-pad` 或 WebUI 开关可让 `000000` 这类纯零格式按显示值补零，保留款号/物料号前导零），没有 `NaN` / `Unnamed` 填充 |
 | **广度覆盖** | PDF / PPT / 图片 / 音频 / HTML / CSV / EPUB / 网页 URL 等 15+ 格式（MarkItDown 引擎） |
 | **优雅降级** | 深度引擎失败自动降级到广度引擎，单个文件出错不中断整批处理 |
 | **RAG 分块** | 内置 4 种分块策略（固定大小 / 句子 / Markdown 结构 / 按 token），输出带元数据 |
@@ -157,6 +157,9 @@ omnidoc convert report.xlsx --enhanced-md
 
 # 合并单元格填充：text 只填文本、数字留在首格（默认）；all 全部填入；none 留空
 omnidoc convert report.xlsx --enhanced-md --merge-fill none
+
+# Excel：纯零数字格式（如 000000）按显示值补零，保留款号/物料号前导零
+omnidoc convert 款号.xlsx --excel-zero-pad
 
 # Word 使用 0.6.0 之前的旧版输出（表格拆成逐格段落）
 omnidoc convert report.docx --word-legacy-md
@@ -400,7 +403,7 @@ git push origin vX.Y.Z
 
 ## 📊 版本
 
-当前版本 **0.7.2** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
+当前版本 **0.8.0** — 完整变更日志见 [RELEASE_NOTES/](./RELEASE_NOTES/README.md)
 
 ## 🙏 致谢
 

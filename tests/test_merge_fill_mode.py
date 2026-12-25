@@ -89,6 +89,13 @@ def test_engine_default_and_config(tmp_path):
     assert "| 销售 | B | ¥1,000 |" in md
 
 
+def test_webui_build_config_merge_fill():
+    webui = pytest.importorskip("omnidoc.ui.webui")
+    args = ("md", False, True, True, False, "fixed", 512, 64, 0, True, False, "", "", "", "")
+    assert webui._build_config(*args).merge_fill == "text"
+    assert webui._build_config(*args, merge_fill="ALL").merge_fill == "all"
+
+
 def test_cli_rejects_bad_merge_fill(tmp_path):
     pytest.importorskip("typer")
     from typer.testing import CliRunner

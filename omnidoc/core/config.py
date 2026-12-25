@@ -218,6 +218,8 @@ class OmniDocConfig(BaseModel):
     # the merged value unless it is a number (so sums are not doubled),
     # "all" always repeats it, "none" leaves the cell empty.
     merge_fill: str = "text"
+    # Excel: pad numbers whose format is only zeros (000000), as Excel shows them.
+    excel_zero_pad: bool = False
     output_dir: Optional[str] = None
     preview_chars: int = 5000
     preview_lines: int = 150
@@ -264,6 +266,7 @@ class OmniDocConfig(BaseModel):
             "enhanced_md": self.enhanced_md,
             "word_legacy_md": self.word_legacy_md,
             "merge_fill": self.merge_fill,
+            "excel_zero_pad": self.excel_zero_pad,
             "output_dir": self.output_dir,
             "offline_mode": self.offline_mode,
             "deep_first": self.deep_first,

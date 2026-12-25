@@ -114,12 +114,14 @@ def _build_config(
     no_clean: bool = False,
     word_legacy_md: bool = False,
     merge_fill: str = "text",
+    excel_zero_pad: bool = False,
 ) -> OmniDocConfig:
     cfg = OmniDocConfig(
         output_fmt=output_fmt,
         enhanced_md=enhanced_md,
         word_legacy_md=word_legacy_md,
         merge_fill=merge_fill,
+        excel_zero_pad=excel_zero_pad,
         deep_first=deep_first,
         allow_fallback=allow_fallback,
         offline_mode=offline,
@@ -225,6 +227,10 @@ if typer is not None:
             "text", "--merge-fill",
             help="Markdown 表格中被合并覆盖的单元格：text 填入文本、数字只留在首格（默认）；all 全部填入；none 留空",
         ),
+        excel_zero_pad: bool = typer.Option(
+            False, "--excel-zero-pad",
+            help="Excel：纯零数字格式（如 000000）按显示值补零，保留款号/物料号的前导零",
+        ),
         word_legacy_md: bool = typer.Option(
             False, "--word-legacy-md",
             help="Word 使用旧版 Markdown（表格拆成逐格段落）；与 --enhanced-md 同用时以 --enhanced-md 为准",
@@ -284,6 +290,7 @@ if typer is not None:
             offline, llm, llm_base_url, llm_api_key, llm_model, llm_prompt, llm_provider,
             pdf_vision, pdf_vision_max_pages, encoding, no_clean,
             word_legacy_md, merge_fill.strip().lower(),
+            excel_zero_pad,
         )
         if pdf_vision and not llm and not offline:
             typer.echo("❌ --pdf-vision 需要同时启用 --llm 并配置模型")
