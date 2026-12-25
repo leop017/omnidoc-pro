@@ -17,6 +17,7 @@ from omnidoc.core.interfaces import (
     EnhancerInterface,
 )
 from omnidoc.processors.chunkers import get_chunker
+from omnidoc.processors.image_data import chunk_without_image_data
 
 # Spreadsheet / HTML conversions emit real data rows — consecutive duplicate
 # table lines are common and meaningful in those outputs. The generic
@@ -121,7 +122,7 @@ class ProcessingPipeline:
         result.chunks = []
         try:
             chunker: ChunkerInterface = self.chunker_factory(strategy)
-            result.chunks = chunker.chunk(result.document, dict(chunking)) or []
+            result.chunks = chunk_without_image_data(chunker, result.document, dict(chunking)) or []
         except Exception as e:  # noqa: BLE001 - degrade, never abort the batch
             result.add_warning(f"re-chunk after LLM enhance ({strategy}) failed: {e}")
             self._mark_rag_failed(result)
@@ -196,7 +197,7 @@ class ProcessingPipeline:
         strategy = chunking.get("strategy", "fixed")
         try:
             chunker: ChunkerInterface = self.chunker_factory(strategy)
-            result.chunks = chunker.chunk(result.document, dict(chunking))
+            result.chunks = chunk_without_image_data(chunker, result.document, dict(chunking))
             if not result.chunks and (result.document.text or "").strip():
                 result.add_warning(
                     f"chunking stage ({strategy}) produced 0 chunks for a non-empty document; "
