@@ -7,9 +7,9 @@ P5  U+3000 inside code is preserved by ``normalize_spaces``.
 P6  a bare ``#`` line is an empty heading, not a heading for the next line.
 """
 
-from pathlib import Path
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
