@@ -241,7 +241,8 @@ def _to_data_uri(url: str) -> str:
     the call would fail.
     """
     if url.startswith("data:"):
-        return url
+        # Legacy Word Markdown escapes "+" (and MIME "-" / ".") with a backslash.
+        return url.replace("\\", "") if ";base64," in url else url
     if os.path.exists(url):
         mime = mimetypes.guess_type(url)[0]
         if mime is None:
@@ -376,7 +377,7 @@ def _run_bounded(
             descs.append("")
             # A data: URI would fill the 200-char budget with base64 and hide
             # the actual reason; name the item by its ref instead.
-            label = ref if url.startswith("data:") else url
+            label = re.sub(r";base64,[^)]*", ";base64,…", ref) if url.startswith("data:") else url
             failures.append(mask_api_key(f"{label} → {type(r).__name__}: {r}", llm)[:200])
     return descs, failures
 

@@ -18,7 +18,7 @@ from omnidoc.core.interfaces import ChunkerInterface
 # ``src="data:image/...``. Group 1 is kept, group 2 is the payload (at least 64
 # characters). The legacy Word path writes ``+`` in a payload as ``\+``.
 _IMAGE_DATA_RE = re.compile(
-    r"""((?:\]\(\s*<?|src=\\?["'])data:image/[\w.+-]+;base64,)"""
+    r"""((?:\]\(\s*<?|src=\\?["'])data:image/(?:[\w.+-]|\\[+.-])+;base64,)"""
     r"""((?=[A-Za-z0-9+/=\\]{64})[A-Za-z0-9+/=]*(?:\\\+[A-Za-z0-9+/=]*)*)"""
 )
 _PLACEHOLDER = "..."

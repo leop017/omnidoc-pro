@@ -22,7 +22,6 @@ from omnidoc.engines.deep._utils import (
     clean_filename,
     comment_safe,
     escape_html_like,
-    html_to_md,
     merge_fill_value,
     unescape_redundant_md,
 )
@@ -124,7 +123,7 @@ class WordBuilder:
 
         if enhanced_md:
             result = mammoth.convert_to_html(buf)
-            content = html_to_md(
+            content = _word_html_to_md(
                 _normalize_tables(
                     _escape_cell_pipes(_escape_html_like_text(result.value)), self.merge_fill
                 )
@@ -163,6 +162,30 @@ class WordBuilder:
 
 
 _INTRAWORD_UNDERSCORE_RE = re.compile(r"(?<=[^\W_])\\_(?=[^\W_])")
+
+
+def _word_html_to_md(html: str) -> str:
+    """``html_to_md`` that keeps pictures in table cells and headings.
+
+    markdownify writes only the alt text for an image in those places, so a
+    picture without alt text vanished. Images elsewhere are converted as before.
+    """
+    import markdownify
+
+    class _Converter(markdownify.MarkdownConverter):
+        # ``*args``: the third parameter differs between markdownify releases.
+        def convert_img(self, el, *args, **kwargs):
+            cell = el.find_parent(["td", "th"])
+            if cell is None and el.find_parent(re.compile(r"^h[1-6]$")) is None:
+                return super().convert_img(el, *args, **kwargs)
+            # A newline or a bare pipe in the alt text would break the row.
+            alt = " ".join((el.get("alt") or "").split())
+            alt = alt.replace("[", "(").replace("]", ")").replace("\\", "/")
+            if cell is not None:
+                alt = alt.replace("|", r"\|")
+            return f"![{alt}]({el.get('src') or ''})"
+
+    return _Converter(heading_style=markdownify.ATX).convert(html).strip()
 
 
 def _escape_html_like_text(html: str) -> str:
