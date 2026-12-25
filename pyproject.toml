@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omnidoc-pro"
-version = "0.6.8"
+version = "0.6.9"
 description = "OmniDoc Pro: one-stop local document pre-processing workbench for RAG — deep Word/Excel parsing + MarkItDown breadth + LLM enrichment, fully UI-decoupled."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -36,7 +36,7 @@ dependencies = [
     "python-docx>=1.1.0",
     "openpyxl>=3.1.0",
     "pandas>=2.0.0",
-    "mammoth>=1.6.0",
+    "mammoth>=1.11.0",
     "beautifulsoup4>=4.12.0",
     "markdownify>=0.11.0",
     "xlrd>=2.0.0",

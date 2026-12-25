@@ -30,6 +30,7 @@ from omnidoc.engines.deep._utils import (
     safe_str,
     unique_cleaned_suffixes,
 )
+from omnidoc.engines.deep._word import _INTRAWORD_UNDERSCORE_RE
 
 
 class _XlsMergeRange:
@@ -295,6 +296,8 @@ class ExcelBuilder:
             md = self._generate_md_via_html(rows_data, merged_map, max_cols, sheet_name)
         else:
             md = self._generate_md_standard(rows_data, max_cols)
+        # Keep ids such as PO_2026_0115 searchable, as the Word path does.
+        md = _INTRAWORD_UNDERSCORE_RE.sub("_", md)
         return (
             f"<!-- source: {comment_safe(source_name)} | sheet: {comment_safe(sheet_name)}"
             f" | rows: {len(rows_data) - 1} | cols: {max_cols} -->\n\n{md}"
