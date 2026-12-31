@@ -81,8 +81,7 @@ class SentenceChunker(ChunkerInterface):
     dict (falling back to the defaults below when absent).
 
     ``start_index`` / ``end_index`` on each emitted :class:`Chunk` are
-    **character offsets into the stripped source text** (``doc.text.strip()``,
-    so they are shifted by any leading whitespace of ``doc.text``): the
+    **character offsets into** ``doc.text``: the
     sentence-boundary walk records the exact position of every sentence,
     so offsets are not re-inferred via ``str.find`` heuristics.
     """
@@ -148,6 +147,8 @@ class SentenceChunker(ChunkerInterface):
             pending_len += add_len
         _flush()
 
+        # Offsets are reported against the unstripped text, like the other chunkers.
+        lead = len(doc.text) - len(doc.text.lstrip())
         total = len(spans)
         out: list[Chunk] = []
         for i, (start, end) in enumerate(spans):
@@ -157,8 +158,8 @@ class SentenceChunker(ChunkerInterface):
                     metadata=doc.metadata,
                     index=i,
                     total=total,
-                    start=start,
-                    end=end,
+                    start=start + lead,
+                    end=end + lead,
                 )
             )
         return out

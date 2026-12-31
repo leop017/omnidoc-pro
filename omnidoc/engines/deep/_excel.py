@@ -266,17 +266,20 @@ class ExcelBuilder:
         remapped: list = []
         for merged in merged_ranges:
             min_col, min_row, max_col, max_row = merged.bounds
-            # A merge survives only if every workbook row it spans was kept
-            # by dropna. (A merge spanning a dropped all-NaN row has no data
-            # to render.)
-            if any(r not in wb_to_rendered for r in range(min_row, max_row + 1)):
+            # The value lives in the first row. Rows dropped further down (blank
+            # spacer, or past the last data row) only shrink the merge.
+            if min_row not in wb_to_rendered:
+                continue
+            last = min(max_row, survivors_wb[-1])
+            kept = [wb_to_rendered[r] for r in range(min_row, last + 1) if r in wb_to_rendered]
+            if len(kept) == 1 and min_col == max_col and max_row > min_row:
                 continue
             remapped.append(
                 _XlsMergeRange(
                     min_col,
-                    wb_to_rendered[min_row],
+                    kept[0],
                     max_col,
-                    wb_to_rendered[max_row],
+                    kept[-1],
                 )
             )
         return remapped
@@ -313,13 +316,6 @@ class ExcelBuilder:
         """Return ``(rows_data, merged_map, max_cols, df)`` for one sheet."""
         if df.empty:
             raise ValueError("工作表为空")
-
-        all_nan_mask = df.isna().all(axis=1)
-        dropped_df_indices = set(df.index[all_nan_mask].tolist())
-        if merged_ranges and dropped_df_indices:
-            merged_ranges = self._filter_merges_for_dropped_rows(
-                merged_ranges, dropped_df_indices
-            )
 
         df = df.dropna(how="all")
         if df.empty:

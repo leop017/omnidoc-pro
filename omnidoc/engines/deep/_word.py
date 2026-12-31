@@ -239,6 +239,11 @@ def _escape_cell_pipes(html: str) -> str:
             continue
         node.replace_with(NavigableString(node.replace("|", "\\|")))
         changed = True
+    # A pipe in a link address would split the row too.
+    for a in soup.select("td a[href], th a[href]"):
+        if "|" in a["href"]:
+            a["href"] = a["href"].replace("|", "%7C")
+            changed = True
     return str(soup) if changed else html
 
 

@@ -225,7 +225,7 @@ if typer is not None:
         ),
         merge_fill: str = typer.Option(
             "text", "--merge-fill",
-            help="Markdown 表格中被合并覆盖的单元格：text 填入文本、数字只留在首格（默认）；all 全部填入；none 留空",
+            help="Markdown 表格中被合并覆盖的单元格：text 填入文本、数字只留在首格（默认）；all 全部填入；none 留空；Excel 需同时加 --enhanced-md",
         ),
         excel_zero_pad: bool = typer.Option(
             False, "--excel-zero-pad",

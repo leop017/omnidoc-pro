@@ -496,7 +496,7 @@ def build_app() -> gr.Blocks:
                         ["text", "all", "none"],
                         value="text",
                         label="合并单元格填充（Markdown 表格）",
-                        info="text 填入文本、数字只留在首格；all 全部填入；none 留空",
+                        info="text 填入文本、数字只留在首格；all 全部填入；none 留空。Excel 需勾选「增强 Markdown」才生效",
                     )
                     offline_mode = gr.Checkbox(False, label="离线模式（跳过 LLM 增强；网页抓取与音频转写仍会联网）")
                     chunking_enabled = gr.Checkbox(False, label="启用 RAG 分块")

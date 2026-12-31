@@ -69,11 +69,7 @@ def chunk_without_image_data(
             return original[i][1] if is_end else original[i][0]
         return p + original[i][1] - short[i][1]
 
-    # The sentence chunker counts offsets in the stripped text.
-    lead = 0
-    if getattr(chunker, "name", "") == "sentence":
-        lead = len(text) - len(text.lstrip())
     for c in chunks:
-        c.start_index = to_original(c.start_index + lead, False) - lead
-        c.end_index = to_original(c.end_index + lead, True) - lead
+        c.start_index = to_original(c.start_index, False)
+        c.end_index = to_original(c.end_index, True)
     return chunks

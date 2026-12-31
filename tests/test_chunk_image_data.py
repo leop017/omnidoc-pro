@@ -23,7 +23,7 @@ def _short(s):
 def test_no_payload_and_offsets_point_into_original(strategy, size):
     cfg = {"chunk_size": size, "chunk_overlap": 3, "max_chunk_size": size}
     chunks = chunk_without_image_data(get_chunker(strategy), Document(text=TEXT), cfg)
-    base = TEXT.strip() if strategy == "sentence" else TEXT
+    base = TEXT
     assert chunks
     for c in chunks:
         assert "QUJD" not in c.text

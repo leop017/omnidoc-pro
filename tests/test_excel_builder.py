@@ -166,12 +166,13 @@ class TestPrepare:
 
     def test_merge_legs_past_rows_dropped(self):
         b = ExcelBuilder()
-        # df has 2 rows; merge at rows 1-5 extends past row 2 → should be dropped
+        # df has 2 rows; merge at rows 1-5 extends past row 2 → clipped to the data
         df = _df([["H1", "H2"], ["A", "B"]])
         merged = [_mr(1, 1, 1, 5)]
         rows_data, merged_map, max_cols, df_clean = b._prepare(df, merged)
-        # Merge max_row=5 > rows_after_dropna=2 → entire merge dropped
-        assert len(merged_map) == 0
+        # The merge keeps its master and shrinks to the rows that exist
+        assert merged_map[(1, 1)].rowspan == 2
+        assert max(r for r, _ in merged_map) == 2
 
 
 class TestGenerateJsonData:
