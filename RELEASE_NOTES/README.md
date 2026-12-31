@@ -4,6 +4,7 @@
 
 ## 版本
 
+- [0.8.1](./0.8.1.md) — Excel 合并单元格裁剪改进；sentence 分块偏移基准统一；Word 链接管道转义
 - [0.8.0](./0.8.0.md) — Excel 前导零保留（纯零格式按显示值补零）；`merge_fill` / `word_legacy_md` / `excel_zero_pad` 在 WebUI 与 CLI 对齐
 - [0.7.2](./0.7.2.md) — Word 单元格/标题图片保留；旧版转义 data URI 可识别；LLM 失败信息不再被 base64 淹没
 - [0.7.1](./0.7.1.md) — 测试覆盖完善（image_data 加 token 策略 + Windows 长文件名 skip）
